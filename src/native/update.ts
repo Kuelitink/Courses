@@ -3,8 +3,8 @@
  * GitHub (étiquette `apk-<numéro>`). L'appli compare son numéro à celui de la dernière.
  */
 
-export const RELEASES_PAGE = 'https://github.com/Kuelitink/courses/releases/latest';
-const LATEST = 'https://api.github.com/repos/Kuelitink/courses/releases/latest';
+export const RELEASES_PAGE = 'https://github.com/Kuelitink/Courses/releases/latest';
+const LATEST = 'https://api.github.com/repos/Kuelitink/Courses/releases/latest';
 
 export interface ApkRelease {
   build: number;
