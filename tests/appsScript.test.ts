@@ -7,6 +7,7 @@ function fakeSheet(rows: string[][]) {
   const sheet = {
     getDataRange: () => ({ getDisplayValues: () => grid.map((r) => [...r]) }),
     insertRowAfter: (n: number) => grid.splice(n, 0, Array(grid[0].length).fill('')),
+    deleteRow: (n: number) => grid.splice(n - 1, 1),
     getRange: (r: number, c: number) => ({ setValue: (v: unknown) => (grid[r - 1][c - 1] = String(v)) }),
   };
   return { grid, sheet };
@@ -46,6 +47,17 @@ describe('script du tableau', () => {
     const { out, grid } = run(ROWS, { secret: 's3cret', action: 'setPrices', product: 'Pâtes', prices: { 'Magasin B': 1.25, 'magasin a': null } });
     expect(out).toEqual({ ok: true });
     expect(grid[2]).toEqual(['pâtes ', '', '1.25', '']);
+  });
+  it('renomme un article (sans créer de doublon)', () => {
+    const { out, grid } = run(ROWS, { secret: 's3cret', action: 'renameProduct', product: 'riz', newName: 'Riz basmati' });
+    expect(out).toEqual({ ok: true });
+    expect(grid[3]).toEqual(['Riz basmati', '', '3,5', '']);
+    expect(run(ROWS, { secret: 's3cret', action: 'renameProduct', product: 'riz', newName: 'Pâtes' }).out.error).toBe('« Pâtes » existe déjà');
+  });
+  it('supprime la ligne d’un article', () => {
+    const { out, grid } = run(ROWS, { secret: 's3cret', action: 'deleteProduct', product: 'PÂTES' });
+    expect(out).toEqual({ ok: true });
+    expect(grid.map((r) => r[0])).toEqual(['', 'Produit / magasin ', 'Riz', '']);
   });
   it('signale un article ou un magasin inconnu', () => {
     expect(run(ROWS, { secret: 's3cret', action: 'setPrices', product: 'sel', prices: {} }).out.error).toBe('Article introuvable : sel');

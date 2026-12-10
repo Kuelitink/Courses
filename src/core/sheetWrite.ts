@@ -2,6 +2,8 @@
 
 export type SheetRequest =
   | { action: 'addProduct'; product: string }
+  | { action: 'renameProduct'; product: string; newName: string }
+  | { action: 'deleteProduct'; product: string }
   | { action: 'setPrices'; product: string; prices: Record<string, number | null> };
 
 export interface WriteConfig {
@@ -24,17 +26,22 @@ export async function sheetWrite(config: WriteConfig, req: SheetRequest, fetchFn
   } catch {
     throw new Error('Réponse illisible du script (adresse « …/exec » ? accès « Tout le monde » ?)');
   }
-  if (!out.ok) throw new Error(out.error ?? 'Erreur du script');
+  if (!out.ok) {
+    if (/Action inconnue/.test(out.error ?? '')) throw new Error(OUTDATED);
+    throw new Error(out.error ?? 'Erreur du script');
+  }
 }
 
-/** Vérifie que l'adresse répond comme le script Courses. */
-export async function sheetPing(url: string, fetchFn: typeof fetch = fetch): Promise<boolean> {
+export const OUTDATED = 'Le script du tableau est ancien : mets-le à jour (Réglages › Modifier le tableau).';
+
+/** Vérifie que l'adresse répond comme le script Courses ; rend sa version (1 = première), ou 0. */
+export async function sheetPing(url: string, fetchFn: typeof fetch = fetch): Promise<number> {
   try {
     const res = await fetchFn(url.trim(), { cache: 'no-store' });
-    const out = JSON.parse(await res.text()) as { app?: string };
-    return out.app === 'courses';
+    const out = JSON.parse(await res.text()) as { app?: string; version?: number };
+    return out.app === 'courses' ? (out.version ?? 1) : 0;
   } catch {
-    return false;
+    return 0;
   }
 }
 

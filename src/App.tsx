@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { addItem, addRecipe, newId, type Recipe } from './core/list';
-import { fetchPriceTable, findProduct, type PriceTable } from './core/sheet';
+import { fetchPriceTable, findProduct, norm, type PriceTable } from './core/sheet';
 import { sheetWrite, type SheetRequest } from './core/sheetWrite';
 import { ArticlesScreen } from './screens/ArticlesScreen';
 import { ListScreen } from './screens/ListScreen';
@@ -95,13 +95,46 @@ export function App() {
     return err;
   };
 
+  /** Renomme l'article dans le tableau, puis dans la liste et les plats. */
+  const renameProduct = async (product: string, newName: string) => {
+    const err = await write({ action: 'renameProduct', product, newName });
+    if (!err) {
+      const same = (n: string) => norm(n) === norm(product);
+      update((s) => ({
+        ...s,
+        prices: s.prices && { ...s.prices, products: s.prices.products.map((p) => (same(p.name) ? { ...p, name: newName } : p)) },
+        list: s.list.map((i) => (!i.dish && same(i.name) ? { ...i, name: newName } : i)),
+        recipes: s.recipes.map((r) => ({ ...r, ingredients: r.ingredients.map((g) => (same(g.name) ? { name: newName } : g)) })),
+      }));
+      notify(`Renommé en « ${newName} ».`);
+    }
+    return err;
+  };
+
+  /** Supprime la ligne de l'article dans le tableau (la liste et les plats ne changent pas). */
+  const deleteProduct = async (product: string) => {
+    const err = await write({ action: 'deleteProduct', product });
+    if (!err) {
+      update((s) => ({ ...s, prices: s.prices && { ...s.prices, products: s.prices.products.filter((p) => norm(p.name) !== norm(product)) } }));
+      notify(`« ${product} » supprimé du tableau.`);
+    }
+    return err;
+  };
+
   return (
     <div className="app">
       {tab === 'list' && (
         <ListScreen state={state} update={update} goStores={() => setTab('stores')} onCreateProduct={createProduct} onCreateDish={createDish} />
       )}
       {tab === 'articles' && (
-        <ArticlesScreen state={state} onSave={savePrices} onCreateProduct={createProduct} goSettings={() => setTab('settings')} />
+        <ArticlesScreen
+          state={state}
+          onSave={savePrices}
+          onCreateProduct={createProduct}
+          onRename={renameProduct}
+          onDelete={deleteProduct}
+          goSettings={() => setTab('settings')}
+        />
       )}
       {tab === 'recipes' && (
         <RecipesScreen

@@ -9,12 +9,16 @@ export function ArticlesScreen({
   state,
   onSave,
   onCreateProduct,
+  onRename,
+  onDelete,
   goSettings,
 }: {
   state: AppState;
   /** Enregistre les prix modifiés (`null` = effacer) ; rend une erreur éventuelle. */
   onSave: (product: string, prices: Record<string, number | null>) => Promise<string | null>;
   onCreateProduct: (name: string, addToList: boolean) => void;
+  onRename: (product: string, newName: string) => Promise<string | null>;
+  onDelete: (product: string) => Promise<string | null>;
   goSettings: () => void;
 }) {
   const table = state.prices;
@@ -49,7 +53,23 @@ export function ArticlesScreen({
       <div className="cards">
         {products.map((p) =>
           openName && norm(openName) === norm(p.name) ? (
-            <PriceEditor key={p.name} product={p} stores={table.stores} onSave={onSave} onClose={() => setOpenName(null)} canWrite={!!state.writeUrl} />
+            <PriceEditor
+              key={p.name}
+              product={p}
+              stores={table.stores}
+              onSave={onSave}
+              onRename={async (n) => {
+                const err = await onRename(p.name, n);
+                if (!err) {
+                  setOpenName(n);
+                  setQ(n);
+                }
+                return err;
+              }}
+              onDelete={() => onDelete(p.name)}
+              onClose={() => setOpenName(null)}
+              canWrite={!!state.writeUrl}
+            />
           ) : (
             <button key={p.name} className="card article" onClick={() => setOpenName(p.name)}>
               <span className="article__name">{p.name}</span>
@@ -76,15 +96,21 @@ function PriceEditor({
   product,
   stores,
   onSave,
+  onRename,
+  onDelete,
   onClose,
   canWrite,
 }: {
   product: Product;
   stores: string[];
   onSave: (product: string, prices: Record<string, number | null>) => Promise<string | null>;
+  onRename: (newName: string) => Promise<string | null>;
+  onDelete: () => Promise<string | null>;
   onClose: () => void;
   canWrite: boolean;
 }) {
+  const [name, setName] = useState(product.name);
+  const renamed = name.trim() && name.trim() !== product.name;
   const [values, setValues] = useState(() => product.prices.map(fmt));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,11 +125,31 @@ function PriceEditor({
   return (
     <div className="card editor">
       <div className="editor__head">
-        <span className="article__name">{product.name}</span>
+        <input className="field field--title" aria-label="Nom de l’article" value={name} onChange={(e) => setName(e.target.value)} />
         <button className="icon-btn" aria-label="Fermer" onClick={onClose}>
           ×
         </button>
       </div>
+      {renamed && (
+        <div className="row" style={{ marginBottom: 8 }}>
+          <button
+            className="pill pill--sm pill--ink"
+            disabled={saving || !canWrite}
+            onClick={async () => {
+              setSaving(true);
+              setError(null);
+              const err = await onRename(name.trim());
+              setSaving(false);
+              if (err) setError(err);
+            }}
+          >
+            Renommer en « {name.trim()} »
+          </button>
+          <button className="link" onClick={() => setName(product.name)}>
+            Annuler
+          </button>
+        </div>
+      )}
       <p className="card__note" style={{ margin: '0 0 6px' }}>
         Prix au kilo (ou à l’unité). Laisser vide = pas de prix.
       </p>
@@ -123,6 +169,20 @@ function PriceEditor({
       {invalid && <p className="error">Un prix n’est pas un nombre.</p>}
       {error && <p className="error">{error}</p>}
       <div className="row" style={{ marginTop: 8 }}>
+        <button
+          className="link link--danger"
+          disabled={saving || !canWrite}
+          onClick={async () => {
+            if (!confirm(`Supprimer « ${product.name} » du tableau (toute la ligne) ?`)) return;
+            setSaving(true);
+            setError(null);
+            const err = await onDelete();
+            setSaving(false);
+            if (err) setError(err);
+          }}
+        >
+          Supprimer l’article
+        </button>
         <span className="grow" />
         <button
           className="pill pill--sm pill--ink"

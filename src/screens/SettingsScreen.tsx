@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { appsScriptSource } from '../core/appsScript';
+import { appsScriptSource, SCRIPT_VERSION } from '../core/appsScript';
 import { newSecret, sheetPing } from '../core/sheetWrite';
 import { BUILD_NUMBER, isNative } from '../native/platform';
 import { latestApk, RELEASES_PAGE, type ApkRelease } from '../native/update';
@@ -96,7 +96,7 @@ export function SettingsScreen({
       <section className="card stack section">
         <span className="label">Mise à jour</span>
         <p className="hint" style={{ margin: 0 }}>
-          Courses v0.4{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
+          Courses v0.4.1{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
         </p>
         {apk ? (
           <a className="pill pill--sm pill--pop update-btn" href={apk.url} target="_blank" rel="noopener">
@@ -129,6 +129,12 @@ function WriteSettings({ state, update }: { state: AppState; update: Update }) {
   const [url, setUrl] = useState(state.writeUrl);
   const [status, setStatus] = useState<string | null>(null);
   const [showScript, setShowScript] = useState(false);
+  // Version du script installé (0 = inconnu ou injoignable).
+  const [version, setVersion] = useState<number | null>(null);
+  useEffect(() => {
+    if (state.writeUrl) void sheetPing(state.writeUrl).then(setVersion);
+  }, [state.writeUrl]);
+  const outdated = !!state.writeUrl && version != null && version > 0 && version < SCRIPT_VERSION;
   // Code secret créé une fois, glissé dans le script à copier.
   useEffect(() => {
     if (!state.writeSecret) update((s) => (s.writeSecret ? s : { ...s, writeSecret: newSecret() }));
@@ -148,9 +154,25 @@ function WriteSettings({ state, update }: { state: AppState; update: Update }) {
   return (
     <section className="card stack section">
       <span className="label">Modifier le tableau depuis l’appli</span>
-      {state.writeUrl ? (
+      {outdated ? (
+        <>
+          <p className="error">Le script du tableau est ancien : mets-le à jour pour renommer et supprimer des articles.</p>
+          <ol className="steps">
+            <li>
+              <button className="pill pill--sm pill--ink" onClick={() => void copy()}>
+                Copier le nouveau script
+              </button>
+            </li>
+            <li>Sur un ordinateur : tableau › Extensions › Apps Script. Efface tout, colle, enregistre.</li>
+            <li>Déployer › Gérer les déploiements › crayon › Version : « Nouvelle version » › Déployer. L’adresse ne change pas.</li>
+            <li>Reviens ici et appuie sur « Vérifier et enregistrer ».</li>
+          </ol>
+        </>
+      ) : state.writeUrl ? (
         <p className="hint" style={{ margin: 0 }}>
-          Branché : les prix et les nouveaux articles sont écrits dans le tableau.
+          {version === 0
+            ? 'Le script ne répond pas pour l’instant (pas de réseau ?).'
+            : 'Branché : les prix, les nouveaux articles, les renommages et suppressions sont écrits dans le tableau.'}
         </p>
       ) : (
         <ol className="steps">
@@ -172,10 +194,11 @@ function WriteSettings({ state, update }: { state: AppState; update: Update }) {
           disabled={!url.trim()}
           onClick={async () => {
             setStatus('Vérification…');
-            const ok = await sheetPing(url);
-            if (ok) {
+            const v = await sheetPing(url);
+            if (v) {
               update((s) => ({ ...s, writeUrl: url.trim() }));
-              setStatus('Script trouvé : c’est branché.');
+              setVersion(v);
+              setStatus(v < SCRIPT_VERSION ? 'Script trouvé, mais ancien : suis les étapes ci-dessus.' : 'Script trouvé : c’est branché.');
             } else setStatus('Le script ne répond pas. Vérifie l’adresse (…/exec) et « Qui a accès : tout le monde ».');
           }}
         >

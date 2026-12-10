@@ -3,14 +3,19 @@
  * « Application Web ». L'appli lui envoie les modifications (prix, nouveaux articles) ; un code
  * secret, propre à chaque appli, empêche quiconque d'autre d'écrire.
  */
+/** Version du script : à augmenter quand il gagne une action (l'appli propose alors de le mettre à jour). */
+export const SCRIPT_VERSION = 2;
+
 export function appsScriptSource(secret: string): string {
   return `// Courses : permet à l'appli d'écrire dans ce tableau (prix, nouveaux articles).
 // Déployer › Nouveau déploiement › Application Web ; Exécuter en tant que : moi ;
 // Qui a accès : tout le monde. Coller l'adresse obtenue (…/exec) dans l'appli.
 const SECRET = ${JSON.stringify(secret)};
 
+const VERSION = 2;
+
 function doGet() {
-  return json_({ ok: true, app: 'courses' });
+  return json_({ ok: true, app: 'courses', version: VERSION });
 }
 
 function doPost(e) {
@@ -70,6 +75,24 @@ function handle_(sheet, req) {
     for (let r = headerAt + 1; r < values.length; r++) if (String(values[r][0]).trim()) last = r;
     sheet.insertRowAfter(last + 1);
     sheet.getRange(last + 2, 1).setValue(name);
+    return { ok: true };
+  }
+
+  if (req.action === 'renameProduct') {
+    const r = productRow(req.product);
+    if (r < 0) throw new Error('Article introuvable : ' + req.product);
+    const name = String(req.newName || '').trim();
+    if (!name) throw new Error('Nouveau nom vide');
+    const other = productRow(name);
+    if (other >= 0 && other !== r) throw new Error('« ' + name + ' » existe déjà');
+    sheet.getRange(r + 1, 1).setValue(name);
+    return { ok: true };
+  }
+
+  if (req.action === 'deleteProduct') {
+    const r = productRow(req.product);
+    if (r < 0) return { ok: true, missing: true };
+    sheet.deleteRow(r + 1);
     return { ok: true };
   }
 
