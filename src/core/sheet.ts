@@ -1,8 +1,10 @@
 /**
  * Lecture du tableau Google Sheets des prix.
  *
- * Format attendu (première feuille) : la première ligne donne les magasins, la première colonne
+ * Format attendu (première feuille) : une ligne d'en-tête donne les magasins, la première colonne
  * les produits, chaque case le prix au kilo (ou à l'unité) du produit dans ce magasin.
+ * La ligne d'en-tête peut être précédée de lignes de titre (ex. « prix au kg » seul en B1) : c'est,
+ * parmi les premières lignes, celle qui a le plus de cases de texte (hors prix) après la 1re colonne.
  * Les cases vides = prix inconnu. Les lignes sans nom de produit sont ignorées (ex. ligne de totaux).
  */
 
@@ -67,7 +69,16 @@ function cleanStore(raw: string): string {
 
 export function parsePriceTable(csv: string): PriceTable {
   const rows = parseCsv(csv);
-  const header = rows[0] ?? [];
+  let headerAt = 0;
+  let bestScore = -1;
+  rows.slice(0, 5).forEach((r, i) => {
+    const score = r.slice(1).filter((c) => c.trim() && parsePrice(c) == null).length;
+    if (score > bestScore) {
+      bestScore = score;
+      headerAt = i;
+    }
+  });
+  const header = rows[headerAt] ?? [];
   // Colonnes de magasins : en-tête non vide.
   const cols: number[] = [];
   const stores: string[] = [];
@@ -78,7 +89,7 @@ export function parsePriceTable(csv: string): PriceTable {
     }
   });
   const products: Product[] = [];
-  for (const r of rows.slice(1)) {
+  for (const r of rows.slice(headerAt + 1)) {
     const name = (r[0] ?? '').trim();
     if (!name) continue;
     products.push({ name, prices: cols.map((i) => parsePrice(r[i] ?? '')) });

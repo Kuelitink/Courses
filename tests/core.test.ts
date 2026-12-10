@@ -22,6 +22,11 @@ describe('tableau', () => {
     expect(table.products.map((p) => p.name)).toEqual(['pâtes', 'Riz', 'savon', 'oeufs', 'pain']);
     expect(table.products[2].prices).toEqual([null, 11.3, 10]);
   });
+  it('saute les lignes de titre au-dessus des magasins', () => {
+    const t = parsePriceTable(['"","prix au kg","",""', '"Produit","Magasin A ","Magasin B",""', '"riz","2","1,5",""'].join('\n'));
+    expect(t.stores).toEqual(['Magasin A', 'Magasin B']);
+    expect(t.products).toEqual([{ name: 'riz', prices: [2, 1.5] }]);
+  });
   it('lit les prix français', () => {
     expect(parsePrice('11,30€')).toBe(11.3);
     expect(parsePrice(' ')).toBeNull();
