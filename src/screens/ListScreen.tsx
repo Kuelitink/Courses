@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { addItem, addRecipe, findRecipe, insertAfter, moveItem, removeItem, todoBlocks, toggleItem, type Recipe } from '../core/list';
+import { aisleOf, fullOrder, groupByAisle } from '../core/aisles';
 import { adviseItems, type ItemAdvice, type ListItem } from '../core/plan';
 import { suggest } from '../core/suggest';
 import type { AppState } from '../state';
@@ -62,19 +63,48 @@ export function ListScreen({
   const sugg = useMemo(() => suggest(draft, state.prices, state.recipes), [draft, state.prices, state.recipes]);
   const flat = blocks.flatMap((b) => [b.head, ...b.children]);
 
+  // Rangement par rayon : les ingrédients des plats vont dans leur rayon (la ligne du plat se coche
+  // seule quand ils sont tous pris) ; un article en cours d'édition garde son rayon.
+  const byAisle = state.byAisle;
+  const order = useMemo(() => fullOrder(state.aisles, table), [state.aisles, table]);
+  const editAisle = useRef<{ id: string; aisle: string } | null>(null);
+  const dishName = new Map(state.list.filter((i) => i.dish).map((i) => [i.id, i.name]));
+  const aisleGroups = useMemo(() => {
+    if (!byAisle) return [];
+    const items = flat.filter((i) => !i.dish || !flat.some((c) => c.parent === i.id));
+    return groupByAisle(
+      items,
+      (i) => (editAisle.current?.id === i.id ? editAisle.current.aisle : i.dish ? 'Plats' : aisleOf(i.name, table, order)),
+      ['Plats', ...order],
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [byAisle, state.list, table, order, editId]);
+
   const card = (item: ListItem) => (
     <TodoCard
       key={item.id}
       a={advice.get(item.id)!}
       storeName={storeName}
+      from={byAisle && item.parent ? dishName.get(item.parent) : undefined}
       editing={editId === item.id}
-      onEdit={() => !drag.justDropped() && setEditId(item.id)}
+      onEdit={() => {
+        if (drag.justDropped()) return;
+        editAisle.current = { id: item.id, aisle: aisleOf(item.name, table, order) };
+        setEditId(item.id);
+      }}
       onStopEdit={() => {
+        if (editAisle.current?.id === item.id) editAisle.current = null;
         setEditId((x) => (x === item.id ? null : x));
         if (!item.name.trim()) setList((l) => removeItem(l, item.id));
       }}
       onRename={(name) => setList((l) => l.map((x) => (x.id === item.id ? { ...x, name } : x)))}
       onEnter={() => {
+        if (byAisle) {
+          // Par rayon, la nouvelle ligne se tape en bas (elle ira dans son rayon).
+          setEditId(null);
+          setFocusNew(true);
+          return;
+        }
         // Comme Keep : Entrée ouvre une ligne vide juste en dessous (dans le plat si on y est).
         const res = insertAfter(state.list, item.id);
         setList(() => res.list);
@@ -83,7 +113,7 @@ export function ListScreen({
       onBackspaceEmpty={() => {
         const i = flat.findIndex((x) => x.id === item.id);
         setList((l) => removeItem(l, item.id));
-        if (i > 0) setEditId(flat[i - 1].id);
+        if (i > 0 && !byAisle) setEditId(flat[i - 1].id);
         else setFocusNew(true);
       }}
       onToggle={() => setList((l) => toggleItem(l, item.id))}
@@ -103,13 +133,31 @@ export function ListScreen({
         )}
       </header>
 
+      {blocks.length > 0 && (
+        <div className="seg" role="group" aria-label="Rangement">
+          <button className={byAisle ? 'seg__btn seg__btn--on' : 'seg__btn'} onClick={() => update((s) => ({ ...s, byAisle: true }))}>
+            Par rayon
+          </button>
+          <button className={!byAisle ? 'seg__btn seg__btn--on' : 'seg__btn'} onClick={() => update((s) => ({ ...s, byAisle: false }))}>
+            Mon ordre
+          </button>
+        </div>
+      )}
+
       <div className="cards" ref={drag.containerRef}>
-        {blocks.map((b) => (
-          <div key={b.head.id} className="block" data-row={b.head.id} style={drag.styleFor(b.head.id)} onPointerDown={(e) => drag.press(e, b.head.id)}>
-            {card(b.head)}
-            {b.children.map(card)}
-          </div>
-        ))}
+        {byAisle
+          ? aisleGroups.map((g) => (
+              <section key={g.aisle} className="cards">
+                <h2 className="aisle">{g.aisle}</h2>
+                {g.items.map(card)}
+              </section>
+            ))
+          : blocks.map((b) => (
+              <div key={b.head.id} className="block" data-row={b.head.id} style={drag.styleFor(b.head.id)} onPointerDown={(e) => drag.press(e, b.head.id)}>
+                {card(b.head)}
+                {b.children.map(card)}
+              </div>
+            ))}
 
         <label className="card-new">
           <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
@@ -220,6 +268,8 @@ export function ListScreen({
 function TodoCard(props: {
   a: ItemAdvice;
   storeName: string | null;
+  /** Par rayon : plat dont vient l'ingrédient. */
+  from?: string;
   editing: boolean;
   onEdit: () => void;
   onStopEdit: () => void;
@@ -233,7 +283,8 @@ function TodoCard(props: {
   const item = a.item;
   const show = !!storeName && !!item.name.trim() && !item.dish;
   const elsewhere = a.cheapestStores.join(', ');
-  const cls = `card${item.dish ? ' card--dish' : ''}${item.parent ? ' card--child' : ''}${props.editing ? ' card--edit' : ''}`;
+  const child = !!item.parent && !props.from;
+  const cls = `card${item.dish ? ' card--dish' : ''}${child ? ' card--child' : ''}${props.editing ? ' card--edit' : ''}`;
   return (
     <div className={cls}>
       <button className="tick" aria-label="Cocher" onClick={props.onToggle} />
@@ -264,6 +315,7 @@ function TodoCard(props: {
             </button>
           )}
         </div>
+        {props.from && <span className="card__from">pour {props.from}</span>}
         {show && a.status === 'best' && (
           <span className="chip chip--best">
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">

@@ -4,15 +4,15 @@
  * secret, propre à chaque appli, empêche quiconque d'autre d'écrire.
  */
 /** Version du script : à augmenter quand il gagne une action (l'appli propose alors de le mettre à jour). */
-export const SCRIPT_VERSION = 3;
+export const SCRIPT_VERSION = 4;
 
 export function appsScriptSource(secret: string): string {
-  return `// Courses : permet à l'appli d'écrire dans ce tableau (prix, nouveaux articles).
+  return `// Courses : permet à l'appli d'écrire dans ce tableau (prix, nouveaux articles, rayons).
 // Déployer › Nouveau déploiement › Application Web ; Exécuter en tant que : moi ;
 // Qui a accès : tout le monde. Coller l'adresse obtenue (…/exec) dans l'appli.
 const SECRET = ${JSON.stringify(secret)};
 
-const VERSION = 3;
+const VERSION = 4;
 
 function doGet() {
   return json_({ ok: true, app: 'courses', version: VERSION });
@@ -66,6 +66,14 @@ function handle_(sheet, req) {
     for (let c = 1; c < header.length; c++) if (String(header[c]).trim() && store_(header[c]) === store_(name)) return c;
     return -1;
   }
+  // Colonne « Rayon » : créée au besoin après la dernière colonne.
+  function aisleCol() {
+    for (let c = 1; c < header.length; c++) if (/^rayons?$/.test(norm_(header[c]))) return c;
+    const c = header.length;
+    sheet.getRange(headerAt + 1, c + 1).setValue('Rayon');
+    header[c] = 'Rayon';
+    return c;
+  }
 
   if (req.action === 'addProduct') {
     const name = String(req.product || '').trim();
@@ -75,6 +83,7 @@ function handle_(sheet, req) {
     for (let r = headerAt + 1; r < values.length; r++) if (String(values[r][0]).trim()) last = r;
     sheet.insertRowAfter(last + 1);
     sheet.getRange(last + 2, 1).setValue(name);
+    if (req.aisle) sheet.getRange(last + 2, aisleCol() + 1).setValue(String(req.aisle));
     return { ok: true };
   }
 
@@ -108,6 +117,18 @@ function handle_(sheet, req) {
       sheet.getRange(r + 1, c + 1).setValue(v === null || v === '' ? '' : v === '.' ? '.' : Number(v));
     }
     return { ok: true };
+  }
+
+  if (req.action === 'setAisles') {
+    const aisles = req.aisles || {};
+    const c = aisleCol();
+    const missing = [];
+    for (const p in aisles) {
+      const r = productRow(p);
+      if (r < 0) missing.push(p);
+      else sheet.getRange(r + 1, c + 1).setValue(String(aisles[p] || ''));
+    }
+    return { ok: true, missing: missing };
   }
 
   throw new Error('Action inconnue : ' + req.action);

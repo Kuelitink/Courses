@@ -1,7 +1,9 @@
 /** Envoi des modifications au script Apps Script du tableau (voir `appsScript.ts`). */
 
 export type SheetRequest =
-  | { action: 'addProduct'; product: string }
+  | { action: 'addProduct'; product: string; aisle?: string }
+  /** Rayon par article ('' = effacer) ; crée la colonne « Rayon » au besoin. */
+  | { action: 'setAisles'; aisles: Record<string, string> }
   | { action: 'renameProduct'; product: string; newName: string }
   | { action: 'deleteProduct'; product: string }
   /** Prix : nombre, `null` (effacer) ou '.' (l'article n'existe pas dans ce magasin). */

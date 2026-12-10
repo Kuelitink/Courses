@@ -60,6 +60,18 @@ describe('script du tableau', () => {
     expect(out).toEqual({ ok: true });
     expect(grid.map((r) => r[0])).toEqual(['', 'Produit / magasin ', 'Riz', '']);
   });
+  it('écrit les rayons, en créant la colonne « Rayon » au besoin', () => {
+    const { out, grid } = run(ROWS, { secret: 's3cret', action: 'setAisles', aisles: { riz: 'Épicerie salée', sel: 'X' } });
+    expect(out).toEqual({ ok: true, missing: ['sel'] });
+    expect(grid[1][4]).toBe('Rayon');
+    expect(grid[3][4]).toBe('Épicerie salée');
+    const withCol = ROWS.map((r, i) => [...r, i === 1 ? 'Rayon' : '']);
+    const again = run(withCol, { secret: 's3cret', action: 'setAisles', aisles: { 'PÂTES': 'Épicerie salée' } }).grid;
+    expect(again[2]).toEqual(['pâtes ', '1,1', '', '', 'Épicerie salée']);
+    expect(again[1].length).toBe(5);
+    const added = run(withCol, { secret: 's3cret', action: 'addProduct', product: 'tofu', aisle: 'Traiteur' }).grid;
+    expect(added[4]).toEqual(['tofu', '', '', '', 'Traiteur']);
+  });
   it('signale un article ou un magasin inconnu', () => {
     expect(run(ROWS, { secret: 's3cret', action: 'setPrices', product: 'sel', prices: {} }).out.error).toBe('Article introuvable : sel');
     expect(run(ROWS, { secret: 's3cret', action: 'setPrices', product: 'riz', prices: { Lidl: 1 } }).out.error).toBe('Magasin introuvable : Lidl');

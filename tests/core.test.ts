@@ -4,6 +4,7 @@ import { adviseItems, basketTotal, summarizeStores } from '../src/core/plan';
 import { addItem, addRecipe, insertAfter, moveItem, removeItem, todoBlocks, toggleItem, type Recipe } from '../src/core/list';
 import type { ListItem } from '../src/core/plan';
 import { suggest } from '../src/core/suggest';
+import { DEFAULT_AISLES, OTHER, aisleOf, fullOrder, groupByAisle, guessAisle, moveAisle } from '../src/core/aisles';
 
 const CSV = [
   '"Produit / magasin ","prix au kg Magasin A ","Magasin B","magasin C",""',
@@ -169,5 +170,37 @@ describe('suggestions', () => {
     expect(suggest('pât', table, recipes).canCreate).toBe(true);
     expect(suggest('pâtes', table, recipes).canCreate).toBe(false);
     expect(suggest('', table, recipes)).toEqual({ items: [], canCreate: false });
+  });
+});
+
+describe('rayons', () => {
+  const csv = ['Produit,Magasin A,Rayon,Magasin B', 'tofu,2,Crèmerie,3', 'Kombu,1,,', 'Truc,1,Bazar,'].join('\n');
+  const t = parsePriceTable(csv);
+  it('lit la colonne « Rayon » sans en faire un magasin', () => {
+    expect(t.stores).toEqual(['Magasin A', 'Magasin B']);
+    expect(t.products[0]).toEqual({ name: 'tofu', prices: [2, 3], aisle: 'Crèmerie' });
+    expect(t.products[1].aisle).toBeUndefined();
+  });
+  it('devine le rayon d’après le nom', () => {
+    expect(guessAisle('Oignons')).toBe('Fruits et légumes');
+    expect(guessAisle('vinaigre blanc')).toBe('Entretien, maison');
+    expect(guessAisle('vinaigre balsamique')).toBe('Épicerie salée');
+    expect(guessAisle('beurre de cacahuète')).toBe('Épicerie sucrée');
+    expect(guessAisle('beurre doux')).toBe('Crèmerie, œufs');
+    expect(guessAisle('Huile d’olive')).toBe('Épicerie salée');
+    expect(guessAisle('zzz')).toBeNull();
+  });
+  it('rayon du tableau d’abord, puis deviné, sinon « Autre »', () => {
+    const order = fullOrder(DEFAULT_AISLES, t);
+    expect(order.slice(-2)).toEqual(['Bazar', OTHER]);
+    expect(aisleOf('TOFU', t, order)).toBe('Crèmerie, œufs');
+    expect(aisleOf('banane', t, order)).toBe('Fruits et légumes');
+    expect(aisleOf('Kombu', t, order)).toBe(OTHER);
+  });
+  it('regroupe dans l’ordre du magasin et change l’ordre', () => {
+    const g = groupByAisle(['sel', 'pomme', 'pain', 'kombu'], (n) => aisleOf(n, null, DEFAULT_AISLES), fullOrder(DEFAULT_AISLES, null));
+    expect(g.map((x) => x.aisle)).toEqual(['Fruits et légumes', 'Boulangerie', 'Épicerie salée', OTHER]);
+    expect(moveAisle(['a', 'b', 'c'], 'c', -1)).toEqual(['a', 'c', 'b']);
+    expect(moveAisle(['a', 'b'], 'a', -1)).toEqual(['a', 'b']);
   });
 });

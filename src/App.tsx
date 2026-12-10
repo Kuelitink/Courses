@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { addItem, addRecipe, newId, type Recipe } from './core/list';
 import { fetchPriceTable, findProduct, norm, type PriceTable } from './core/sheet';
+import { guessAisle } from './core/aisles';
 import { sheetPing, sheetWrite, type PriceValue, type SheetRequest } from './core/sheetWrite';
 import { ArticlesScreen } from './screens/ArticlesScreen';
 import { ListScreen } from './screens/ListScreen';
@@ -65,16 +66,17 @@ export function App() {
   /** « + article » : ajouté tout de suite dans l'appli, puis écrit dans le tableau. */
   const createProduct = (name: string, addToList = true) => {
     if (!name) return;
+    const aisle = guessAisle(name) ?? undefined;
     update((s) => ({
       ...s,
       list: addToList ? addItem(s.list, name).list : s.list,
-      prices: s.prices && !findProduct(s.prices, name) ? withProduct(s.prices, name) : s.prices,
+      prices: s.prices && !findProduct(s.prices, name) ? withProduct(s.prices, name, aisle) : s.prices,
     }));
     if (!state.writeUrl) {
       notify(`« ${name} » ajouté à l’appli. Pour l’écrire dans le tableau, installe le script (Réglages).`, true);
       return;
     }
-    void write({ action: 'addProduct', product: name }).then((err) =>
+    void write({ action: 'addProduct', product: name, aisle }).then((err) =>
       err ? notify(`« ${name} » n’a pas été ajouté au tableau : ${err}`, true) : notify(`« ${name} » ajouté au tableau.`),
     );
   };
@@ -87,11 +89,39 @@ export function App() {
     setTab('recipes');
   };
 
-  const savePrices = async (product: string, prices: Record<string, PriceValue>) => {
-    const err = await write({ action: 'setPrices', product, prices });
-    if (!err) {
+  /** Prix et rayon d'un article (rayon : `undefined` = inchangé). */
+  const savePrices = async (product: string, prices: Record<string, PriceValue>, aisle?: string) => {
+    if (Object.keys(prices).length) {
+      const err = await write({ action: 'setPrices', product, prices });
+      if (err) return err;
       update((s) => ({ ...s, prices: s.prices ? withPrices(s.prices, product, prices) : s.prices }));
-      notify('Prix enregistrés dans le tableau.');
+    }
+    if (aisle !== undefined) {
+      const err = await saveAisles({ [product]: aisle }, false);
+      if (err) return err;
+    }
+    notify('Enregistré dans le tableau.');
+    return null;
+  };
+
+  /** Rayons de plusieurs articles ('' = effacer). */
+  const saveAisles = async (aisles: Record<string, string>, say = true) => {
+    const err = await write({ action: 'setAisles', aisles });
+    if (!err) {
+      const key = new Map(Object.entries(aisles).map(([k, v]) => [norm(k), v]));
+      update((s) => ({
+        ...s,
+        prices: s.prices && {
+          ...s.prices,
+          products: s.prices.products.map((p) => {
+            if (!key.has(norm(p.name))) return p;
+            const a = key.get(norm(p.name))!;
+            const { aisle: _old, ...rest } = p;
+            return a ? { ...rest, aisle: a } : rest;
+          }),
+        },
+      }));
+      if (say) notify(`Rayons enregistrés (${Object.keys(aisles).length}).`);
     }
     return err;
   };
@@ -131,6 +161,7 @@ export function App() {
         <ArticlesScreen
           state={state}
           onSave={savePrices}
+          onSaveAisles={saveAisles}
           onCreateProduct={createProduct}
           onRename={renameProduct}
           onDelete={deleteProduct}
@@ -184,8 +215,8 @@ export function App() {
 }
 
 /** Copie locale du tableau avec un nouvel article sans prix. */
-function withProduct(t: PriceTable, name: string): PriceTable {
-  return { ...t, products: [...t.products, { name, prices: t.stores.map(() => null) }] };
+function withProduct(t: PriceTable, name: string, aisle?: string): PriceTable {
+  return { ...t, products: [...t.products, { name, prices: t.stores.map(() => null), ...(aisle ? { aisle } : {}) }] };
 }
 
 /** Copie locale du tableau avec les prix modifiés ('.' = absent du magasin). */

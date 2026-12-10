@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { ListItem } from './core/plan';
 import type { Recipe } from './core/list';
 import type { PriceTable } from './core/sheet';
+import { DEFAULT_AISLES } from './core/aisles';
 
 export interface AppState {
   sheetUrl: string;
@@ -21,6 +22,10 @@ export interface AppState {
   writeSecret: string;
   /** Version du script installé (0 = inconnue). */
   writeVersion: number;
+  /** Ordre des rayons (parcours du magasin). */
+  aisles: string[];
+  /** Liste rangée par rayon (sinon dans l'ordre choisi à la main). */
+  byAisle: boolean;
 }
 
 const KEY = 'courses:v1';
@@ -36,6 +41,8 @@ export const DEFAULT_STATE: AppState = {
   writeUrl: '',
   writeSecret: '',
   writeVersion: 0,
+  aisles: DEFAULT_AISLES,
+  byAisle: true,
 };
 
 export function loadState(): AppState {
