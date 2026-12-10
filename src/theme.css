@@ -207,7 +207,7 @@ input[type='range'] { width: 100%; accent-color: var(--ink); }
 /* Plats dans la liste : la ligne du plat, puis ses ingrédients en retrait (sous-tâches Keep) */
 .block { display: flex; flex-direction: column; gap: 6px; }
 .card__line { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
-.card--dish { background: #fff8d2; }
+.card--dish { background: var(--card); }
 .cards .card--child { margin-left: 30px; min-height: 48px; padding-top: 8px; padding-bottom: 8px; }
 .card--child .card__name, .card--child .card-input { font-size: 16px; }
 .card--child .tick { width: 22px; height: 22px; }
