@@ -1,0 +1,198 @@
+import { useEffect, useState } from 'react';
+import { appsScriptSource } from '../core/appsScript';
+import { newSecret, sheetPing } from '../core/sheetWrite';
+import { BUILD_NUMBER, isNative } from '../native/platform';
+import { latestApk, RELEASES_PAGE, type ApkRelease } from '../native/update';
+import type { AppState } from '../state';
+import { num, pct, type Update } from '../ui/common';
+
+export function SettingsScreen({
+  state,
+  update,
+  reload,
+  loading,
+  error,
+}: {
+  state: AppState;
+  update: Update;
+  reload: (url?: string) => Promise<void>;
+  loading: boolean;
+  error: string | null;
+}) {
+  const [url, setUrl] = useState(state.sheetUrl);
+  const [apk, setApk] = useState<ApkRelease | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [upToDate, setUpToDate] = useState<string | null>(null);
+  const checkUpdate = async () => {
+    setChecking(true);
+    setUpToDate(null);
+    const r = await latestApk();
+    setChecking(false);
+    if (!r) setUpToDate('Impossible de vérifier (pas de réseau ?)');
+    else if (r.build > BUILD_NUMBER) setApk(r);
+    else setUpToDate(`Tu as la dernière version (n°${BUILD_NUMBER}).`);
+  };
+  // Vérification discrète à l'ouverture des réglages.
+  useEffect(() => {
+    if (!isNative || !BUILD_NUMBER) return;
+    let cancelled = false;
+    void latestApk().then((r) => !cancelled && r && r.build > BUILD_NUMBER && setApk(r));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const t = state.prices;
+  return (
+    <>
+      <header className="header">
+        <h1 className="title">Réglages</h1>
+      </header>
+
+      <section className="card stack">
+        <label className="label" htmlFor="sheet">
+          Lien du tableau Google Sheets
+        </label>
+        <input id="sheet" className="field" placeholder="https://docs.google.com/spreadsheets/d/…" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <p className="hint">Partage du tableau : « Tous les utilisateurs disposant du lien » en lecture. Une ligne par produit, une colonne par magasin.</p>
+        <div className="row">
+          <button
+            className="pill pill--sm pill--ink"
+            disabled={loading || !url.trim()}
+            onClick={() => {
+              update((s) => ({ ...s, sheetUrl: url.trim() }));
+              void reload(url.trim());
+            }}
+          >
+            {loading ? 'Chargement…' : 'Charger les prix'}
+          </button>
+        </div>
+        {error && <p className="error">{error}</p>}
+        {t && (
+          <p className="hint">
+            {t.products.length} produits, {t.stores.length} magasins ({t.stores.join(', ')}).
+            {state.pricesAt && ` Mis à jour le ${new Date(state.pricesAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}.`}
+          </p>
+        )}
+      </section>
+
+      <WriteSettings state={state} update={update} />
+
+      <section className="card stack section">
+        <label className="label" htmlFor="seuil">
+          « Beaucoup trop cher » à partir de {pct(state.threshold)} par rapport au moins cher
+        </label>
+        <input
+          id="seuil"
+          type="range"
+          min={10}
+          max={100}
+          step={5}
+          value={Math.round(state.threshold * 100)}
+          onChange={(e) => update((s) => ({ ...s, threshold: Number(e.target.value) / 100 }))}
+        />
+      </section>
+
+      <section className="card stack section">
+        <span className="label">Mise à jour</span>
+        <p className="hint" style={{ margin: 0 }}>
+          Courses v0.4{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
+        </p>
+        {apk ? (
+          <a className="pill pill--sm pill--pop update-btn" href={apk.url} target="_blank" rel="noopener">
+            Télécharger la version n°{apk.build}
+          </a>
+        ) : (
+          <div className="row">
+            <button className="pill pill--sm pill--ink" disabled={checking} onClick={() => void checkUpdate()}>
+              {checking ? 'Vérification…' : 'Rechercher une mise à jour'}
+            </button>
+          </div>
+        )}
+        {upToDate && <p className="hint" style={{ margin: 0 }}>{upToDate}</p>}
+        <a className="hint" href={RELEASES_PAGE} target="_blank" rel="noopener">
+          Toutes les versions
+        </a>
+      </section>
+
+      <section className="section hint">
+        <p>
+          {num.format(state.list.length)} article{state.list.length > 1 ? 's' : ''} dans la liste, {num.format(state.recipes.length)} plat{state.recipes.length > 1 ? 's' : ''}.
+        </p>
+      </section>
+    </>
+  );
+}
+
+/** Écriture dans le tableau : script Apps Script à installer une fois. */
+function WriteSettings({ state, update }: { state: AppState; update: Update }) {
+  const [url, setUrl] = useState(state.writeUrl);
+  const [status, setStatus] = useState<string | null>(null);
+  const [showScript, setShowScript] = useState(false);
+  // Code secret créé une fois, glissé dans le script à copier.
+  useEffect(() => {
+    if (!state.writeSecret) update((s) => (s.writeSecret ? s : { ...s, writeSecret: newSecret() }));
+  }, [state.writeSecret, update]);
+  const script = appsScriptSource(state.writeSecret);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(script);
+      setStatus('Script copié.');
+    } catch {
+      setShowScript(true);
+      setStatus('Copie impossible : sélectionne le texte ci-dessous et copie-le.');
+    }
+  };
+
+  return (
+    <section className="card stack section">
+      <span className="label">Modifier le tableau depuis l’appli</span>
+      {state.writeUrl ? (
+        <p className="hint" style={{ margin: 0 }}>
+          Branché : les prix et les nouveaux articles sont écrits dans le tableau.
+        </p>
+      ) : (
+        <ol className="steps">
+          <li>
+            <button className="pill pill--sm pill--ink" onClick={() => void copy()}>
+              Copier le script
+            </button>
+          </li>
+          <li>Sur un ordinateur, ouvre le tableau › Extensions › Apps Script. Efface tout, colle le script, enregistre (icône disquette).</li>
+          <li>Déployer › Nouveau déploiement › roue dentée › Application Web. « Exécuter en tant que » : moi. « Qui a accès » : tout le monde. Déployer.</li>
+          <li>Autorise l’accès (si Google avertit : Paramètres avancés › Accéder au projet).</li>
+          <li>Copie l’« URL de l’application Web » (elle finit par /exec), envoie-la sur le téléphone et colle-la ci-dessous.</li>
+        </ol>
+      )}
+      <input className="field" placeholder="https://script.google.com/macros/s/…/exec" value={url} onChange={(e) => setUrl(e.target.value)} />
+      <div className="row">
+        <button
+          className="pill pill--sm pill--ink"
+          disabled={!url.trim()}
+          onClick={async () => {
+            setStatus('Vérification…');
+            const ok = await sheetPing(url);
+            if (ok) {
+              update((s) => ({ ...s, writeUrl: url.trim() }));
+              setStatus('Script trouvé : c’est branché.');
+            } else setStatus('Le script ne répond pas. Vérifie l’adresse (…/exec) et « Qui a accès : tout le monde ».');
+          }}
+        >
+          Vérifier et enregistrer
+        </button>
+        {state.writeUrl && (
+          <button className="link" onClick={() => void copy()}>
+            Recopier le script
+          </button>
+        )}
+      </div>
+      {status && (
+        <p className="hint" style={{ margin: 0 }}>
+          {status}
+        </p>
+      )}
+      {showScript && <textarea className="field script" readOnly value={script} onFocus={(e) => e.target.select()} />}
+    </section>
+  );
+}

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { csvUrls, parseCsv, parsePrice, parsePriceTable } from '../src/core/sheet';
 import { adviseItems, basketTotal, summarizeStores } from '../src/core/plan';
-import { addItem, addRecipe, moveItem, toggleItem, type Recipe } from '../src/core/list';
+import { addItem, addRecipe, insertAfter, moveItem, removeItem, todoBlocks, toggleItem, type Recipe } from '../src/core/list';
+import type { ListItem } from '../src/core/plan';
+import { suggest } from '../src/core/suggest';
 
 const CSV = [
   '"Produit / magasin ","prix au kg Magasin A ","Magasin B","magasin C",""',
@@ -14,7 +16,7 @@ const CSV = [
 ].join('\n');
 
 const table = parsePriceTable(CSV);
-const item = (name: string) => ({ id: name, name, done: false, from: [] as string[] });
+const item = (name: string): ListItem => ({ id: name, name, done: false });
 
 describe('tableau', () => {
   it('lit les magasins, produits et prix', () => {
@@ -90,26 +92,71 @@ describe('conseils', () => {
 
 describe('liste', () => {
   const recipe: Recipe = { id: 'r', name: 'Pâtes pesto', ingredients: [{ name: 'pâtes' }, { name: 'pesto' }] };
-  it('ajoute les ingrédients d’un plat sans doublons', () => {
-    let l = addItem([], 'Pâtes').list;
+  const names = (l: ListItem[]) => l.map((i) => (i.done ? '✓' : '') + (i.parent ? '  ' : '') + i.name);
+  const build = (...n: string[]) => n.reduce((acc, x) => addItem(acc, x).list, [] as ListItem[]);
+
+  it('un plat devient une ligne suivie de ses ingrédients en sous-lignes', () => {
+    let l = addItem([], 'riz').list;
     l = addRecipe(l, recipe);
-    expect(l.map((i) => [i.name, i.from])).toEqual([
-      ['Pâtes', ['Pâtes pesto']],
-      ['pesto', ['Pâtes pesto']],
-    ]);
+    expect(names(l)).toEqual(['riz', 'Pâtes pesto', '  pâtes', '  pesto']);
+    expect(l[1].dish).toBe(true);
+    expect(addRecipe(l, recipe)).toBe(l); // pas deux fois le même plat
+    expect(todoBlocks(l).map((b) => [b.head.name, b.children.length])).toEqual([['riz', 0], ['Pâtes pesto', 2]]);
   });
-  it('ajoute à une position, avant les articles cochés', () => {
-    let l = ['a', 'b', 'c'].reduce((acc, n) => addItem(acc, n).list, [] as ReturnType<typeof addItem>['list']);
+
+  it('cocher les ingrédients coche le plat ; décocher un ingrédient ramène le plat', () => {
+    let l = addRecipe(build('riz'), recipe);
+    const [, dish, pates, pesto] = l;
+    l = toggleItem(l, pates.id);
+    expect(names(l)).toEqual(['riz', 'Pâtes pesto', '  pesto', '✓  pâtes']);
+    l = toggleItem(l, pesto.id);
+    expect(names(l)).toEqual(['riz', '✓  pâtes', '✓  pesto', '✓Pâtes pesto']);
+    l = toggleItem(l, pesto.id);
+    expect(names(l)).toEqual(['riz', 'Pâtes pesto', '  pesto', '✓  pâtes']);
+    l = toggleItem(l, dish.id);
+    expect(names(l)).toEqual(['riz', '✓  pâtes', '✓Pâtes pesto', '✓  pesto']);
+    l = toggleItem(l, dish.id);
+    expect(names(l)).toEqual(['riz', 'Pâtes pesto', '  pâtes', '  pesto']);
+  });
+
+  it('Entrée : nouvelle ligne au bon endroit', () => {
+    let l = addRecipe(build('riz', 'sel'), recipe);
+    const pates = l.find((i) => i.name === 'pâtes')!;
+    l = insertAfter(l, pates.id, 'x').list;
+    expect(names(l)).toEqual(['riz', 'sel', 'Pâtes pesto', '  pâtes', '  ', '  pesto']);
+    l = insertAfter(l, l[0].id, 'y').list;
+    expect(names(l)).toEqual(['riz', '', 'sel', 'Pâtes pesto', '  pâtes', '  ', '  pesto']);
+  });
+
+  it('déplace un bloc entier et supprime un plat avec ses ingrédients', () => {
+    let l = addRecipe(build('riz', 'sel'), recipe);
+    const dish = l.find((i) => i.dish)!;
+    l = moveItem(l, dish.id, 0);
+    expect(names(l)).toEqual(['Pâtes pesto', '  pâtes', '  pesto', 'riz', 'sel']);
+    expect(names(removeItem(l, dish.id))).toEqual(['riz', 'sel']);
+  });
+
+  it('coche et décoche une ligne simple', () => {
+    let l = build('a', 'b', 'c');
     l = toggleItem(l, l[0].id);
-    expect(l.map((i) => i.name)).toEqual(['b', 'c', 'a']);
-    l = addItem(l, 'd', undefined, 1).list;
-    expect(l.map((i) => i.name)).toEqual(['b', 'd', 'c', 'a']);
-    l = toggleItem(l, l[3].id);
-    expect(l.map((i) => [i.name, i.done])).toEqual([['b', false], ['d', false], ['c', false], ['a', false]]);
+    expect(names(l)).toEqual(['b', 'c', '✓a']);
+    l = toggleItem(l, l[2].id);
+    expect(names(l)).toEqual(['b', 'c', 'a']);
+    expect(addItem(l, 'B').list).toBe(l);
   });
-  it('déplace un article', () => {
-    const l = ['a', 'b', 'c'].reduce((acc, n) => addItem(acc, n).list, [] as ReturnType<typeof addItem>['list']);
-    expect(moveItem(l, l[0].id, 2).map((i) => i.name)).toEqual(['b', 'c', 'a']);
-    expect(moveItem(l, l[2].id, 0).map((i) => i.name)).toEqual(['c', 'a', 'b']);
+});
+
+describe('suggestions', () => {
+  const recipes: Recipe[] = [{ id: 'r', name: 'Pâtes pesto', ingredients: [] }];
+  it('dès la première lettre, les noms qui commencent par elle d’abord', () => {
+    const s = suggest('r', table, recipes);
+    expect(s.items.map((x) => x.name)).toEqual(['Riz']);
+    expect(suggest('p', table, recipes).items.map((x) => x.name)).toEqual(['Pâtes pesto', 'pain', 'pâtes']);
+    expect(suggest('pesto', table, recipes).items.map((x) => x.name)).toEqual(['Pâtes pesto']);
+  });
+  it('propose de créer quand rien ne porte exactement ce nom', () => {
+    expect(suggest('pât', table, recipes).canCreate).toBe(true);
+    expect(suggest('pâtes', table, recipes).canCreate).toBe(false);
+    expect(suggest('', table, recipes)).toEqual({ items: [], canCreate: false });
   });
 });

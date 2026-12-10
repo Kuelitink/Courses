@@ -9,3 +9,4 @@
 - `android/courses-release.p12` (clé de signature) est créé par le workflow et protégé par le secret
   `ANDROID_KEYSTORE_PASSWORD` : ne jamais le supprimer ni le remplacer.
 - Lecture du tableau dans l'APK : `CapacitorHttp` (capacitor.config.ts) évite le blocage CORS de Google.
+- Écrans dans `src/screens/` ; logique pure dans `src/core/` (testée) ; script du tableau : `src/core/appsScript.ts` (testé avec un faux tableur, `tests/appsScript.test.ts`).

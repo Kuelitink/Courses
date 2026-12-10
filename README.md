@@ -9,8 +9,14 @@ Appli Android (APK) de liste de courses, construite comme [Planning](https://git
   hors ligne.
 - **Liste**, comme une liste Google Keep : « + Élément de liste », Entrée passe à la ligne suivante,
   on modifie un article en tapant dessus, on le déplace par appui long, les articles cochés vont
-  « Dans le panier » (replié). Un nom de plat ajoute ses ingrédients. Pas de quantités.
+  « Dans le panier » (replié). Suggestions dès la première lettre ; un plat s'ajoute en une ligne
+  suivie de ses ingrédients en sous-lignes. Un nom inconnu propose « + article » (nouvelle ligne
+  dans le tableau) ou « + plat » (nouveau plat). Pas de quantités.
+- **Articles** : chercher un article et modifier ses prix par magasin, écrits dans le tableau.
 - **Plats** : plat → ingrédients.
+- **Écriture dans le tableau** : un script Google Apps Script (`src/core/appsScript.ts`), copié depuis
+  Réglages et déployé en « Application Web ». L'appli lui envoie les prix et les nouveaux articles,
+  avec un code secret propre à l'appli.
 - **Magasin conseillé** : celui où la liste revient le moins cher (règle en tête de `src/core/plan.ts`).
   Dans ce magasin, chaque article est marqué :
   - **vert** : prix le plus bas de tous les magasins → prendre du stock ;

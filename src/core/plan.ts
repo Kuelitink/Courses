@@ -21,8 +21,10 @@ export interface ListItem {
   id: string;
   name: string;
   done: boolean;
-  /** Plats d'où vient l'article. */
-  from: string[];
+  /** Ligne d'un plat (ses ingrédients sont les lignes dont `parent` est son id). */
+  dish?: boolean;
+  /** Id de la ligne du plat, pour un ingrédient. */
+  parent?: string;
 }
 
 export type Status = 'best' | 'ok' | 'tooExpensive' | 'absent' | 'unknown';
@@ -58,7 +60,7 @@ function pricesOf(table: PriceTable, name: string): (number | null)[] | null {
 }
 
 export function summarizeStores(table: PriceTable, items: ListItem[]): StoreSummary[] {
-  const todo = items.filter((i) => !i.done);
+  const todo = items.filter((i) => !i.done && !i.dish);
   const rows = todo
     .map((item) => ({ item, prices: pricesOf(table, item.name) }))
     .filter((r): r is { item: ListItem; prices: (number | null)[] } => !!r.prices && r.prices.some((p) => p != null));
@@ -88,7 +90,7 @@ export function summarizeStores(table: PriceTable, items: ListItem[]): StoreSumm
 
 export function adviseItems(table: PriceTable | null, items: ListItem[], storeIndex: number, threshold: number): ItemAdvice[] {
   return items.map((item) => {
-    const prices = table ? pricesOf(table, item.name) : null;
+    const prices = table && !item.dish ? pricesOf(table, item.name) : null;
     const known = (prices ?? []).map((p, i) => ({ p, i })).filter((x): x is { p: number; i: number } => x.p != null);
     if (!table || !prices || !known.length) {
       return { item, status: 'unknown', price: null, minPrice: null, cheapestStores: [], overMin: 0 };

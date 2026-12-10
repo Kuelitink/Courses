@@ -16,6 +16,9 @@ export interface AppState {
   pricesAt: number | null;
   /** Magasin choisi à la main (sinon le conseillé). */
   store: string | null;
+  /** Écriture dans le tableau : adresse du script Apps Script (…/exec) et code secret partagé. */
+  writeUrl: string;
+  writeSecret: string;
 }
 
 const KEY = 'courses:v1';
@@ -28,12 +31,15 @@ export const DEFAULT_STATE: AppState = {
   prices: null,
   pricesAt: null,
   store: null,
+  writeUrl: '',
+  writeSecret: '',
 };
 
 export function loadState(): AppState {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...DEFAULT_STATE, ...(JSON.parse(raw) as Partial<AppState>) } : DEFAULT_STATE;
+    const s: AppState = raw ? { ...DEFAULT_STATE, ...(JSON.parse(raw) as Partial<AppState>) } : DEFAULT_STATE;
+    return migrate(s);
   } catch {
     return DEFAULT_STATE;
   }
@@ -49,4 +55,19 @@ export function useAppState(): [AppState, (fn: (s: AppState) => AppState) => voi
     }
   }, [state]);
   return [state, setState];
+}
+
+/**
+ * Anciennes versions : les articles venus d'un plat portaient `from` (noms des plats), sans ligne
+ * de plat. On garde les articles tels quels (lignes simples).
+ */
+function migrate(s: AppState): AppState {
+  return {
+    ...s,
+    list: s.list.map((i) => {
+      const { id, name, done, dish, parent } = i;
+      return { id, name, done, ...(dish ? { dish } : {}), ...(parent ? { parent } : {}) };
+    }),
+    recipes: s.recipes.map((r) => ({ ...r, ingredients: r.ingredients.map((g) => ({ name: g.name })) })),
+  };
 }
