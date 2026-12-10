@@ -29,6 +29,14 @@ describe('tableau', () => {
     expect(t.stores).toEqual(['Magasin A', 'Magasin B']);
     expect(t.products).toEqual([{ name: 'riz', prices: [2, 1.5] }]);
   });
+  it('« . » : l’article n’existe pas dans ce magasin', () => {
+    const t = parsePriceTable(['"Produit","A","B","C"', '"riz","2"," . ",""', '"sel","1","",""'].join('\n'));
+    expect(t.products[0]).toEqual({ name: 'riz', prices: [2, null, null], absent: [false, true, false] });
+    expect(t.products[1]).toEqual({ name: 'sel', prices: [1, null, null] });
+    const [b] = adviseItems(t, [item('riz')], 1, 0.3);
+    expect(b).toMatchObject({ status: 'absent', notSold: true, cheapestStores: ['A'] });
+    expect(adviseItems(t, [item('riz')], 2, 0.3)[0].notSold).toBeUndefined();
+  });
   it('lit les prix français', () => {
     expect(parsePrice('11,30€')).toBe(11.3);
     expect(parsePrice(' ')).toBeNull();
@@ -153,6 +161,9 @@ describe('suggestions', () => {
     expect(s.items.map((x) => x.name)).toEqual(['Riz']);
     expect(suggest('p', table, recipes).items.map((x) => x.name)).toEqual(['Pâtes pesto', 'pain', 'pâtes']);
     expect(suggest('pesto', table, recipes).items.map((x) => x.name)).toEqual(['Pâtes pesto']);
+  });
+  it('5 suggestions au plus', () => {
+    expect(suggest('e', table, recipes).items.length).toBeLessThanOrEqual(5);
   });
   it('propose de créer quand rien ne porte exactement ce nom', () => {
     expect(suggest('pât', table, recipes).canCreate).toBe(true);

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
+import { SCRIPT_VERSION } from '../core/appsScript';
 import { norm, type Product } from '../core/sheet';
+import type { PriceValue } from '../core/sheetWrite';
 import { suggest } from '../core/suggest';
 import type { AppState } from '../state';
 import { euro } from '../ui/common';
@@ -15,7 +17,7 @@ export function ArticlesScreen({
 }: {
   state: AppState;
   /** Enregistre les prix modifiés (`null` = effacer) ; rend une erreur éventuelle. */
-  onSave: (product: string, prices: Record<string, number | null>) => Promise<string | null>;
+  onSave: (product: string, prices: Record<string, PriceValue>) => Promise<string | null>;
   onCreateProduct: (name: string, addToList: boolean) => void;
   onRename: (product: string, newName: string) => Promise<string | null>;
   onDelete: (product: string) => Promise<string | null>;
@@ -69,6 +71,7 @@ export function ArticlesScreen({
               onDelete={() => onDelete(p.name)}
               onClose={() => setOpenName(null)}
               canWrite={!!state.writeUrl}
+              scriptVersion={state.writeVersion}
             />
           ) : (
             <button key={p.name} className="card article" onClick={() => setOpenName(p.name)}>
@@ -84,13 +87,23 @@ export function ArticlesScreen({
 
 function summary(p: Product, stores: string[]): string {
   const known = p.prices.map((v, i) => ({ v, s: stores[i] })).filter((x): x is { v: number; s: string } => x.v != null);
-  if (!known.length) return 'Aucun prix';
+  const absent = p.absent?.filter(Boolean).length ?? 0;
+  const tail = absent ? ` · absent de ${absent} magasin${absent > 1 ? 's' : ''}` : '';
+  if (!known.length) return 'Aucun prix' + tail;
   const min = Math.min(...known.map((x) => x.v));
   const where = known.filter((x) => x.v === min).map((x) => x.s);
-  return `Le moins cher : ${where.join(', ')} ${euro.format(min)} · ${known.length} magasin${known.length > 1 ? 's' : ''}`;
+  return `Le moins cher : ${where.join(', ')} ${euro.format(min)}${tail}`;
 }
 
-const fmt = (v: number | null) => (v == null ? '' : String(v).replace('.', ','));
+const fmt = (v: number | null, absent?: boolean) => (absent ? '.' : v == null ? '' : String(v).replace('.', ','));
+
+/** Texte saisi → valeur : '.' = absent du magasin, vide = pas de prix, sinon un nombre (NaN si illisible). */
+function parseInput(v: string): PriceValue {
+  const t = v.trim();
+  if (!t) return null;
+  if (t === '.') return '.';
+  return Number(t.replace(',', '.').replace(/[€\s]/g, ''));
+}
 
 function PriceEditor({
   product,
@@ -100,27 +113,31 @@ function PriceEditor({
   onDelete,
   onClose,
   canWrite,
+  scriptVersion,
 }: {
   product: Product;
   stores: string[];
-  onSave: (product: string, prices: Record<string, number | null>) => Promise<string | null>;
+  onSave: (product: string, prices: Record<string, PriceValue>) => Promise<string | null>;
   onRename: (newName: string) => Promise<string | null>;
   onDelete: () => Promise<string | null>;
   onClose: () => void;
   canWrite: boolean;
+  scriptVersion: number;
 }) {
   const [name, setName] = useState(product.name);
   const renamed = name.trim() && name.trim() !== product.name;
-  const [values, setValues] = useState(() => product.prices.map(fmt));
+  const [values, setValues] = useState(() => product.prices.map((v, i) => fmt(v, product.absent?.[i])));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const parsed = values.map((v) => (v.trim() ? Number(v.replace(',', '.').replace(/[€\s]/g, '')) : null));
-  const invalid = parsed.some((v) => v != null && !(Number.isFinite(v) && v > 0));
-  const changes: Record<string, number | null> = {};
+  const parsed = values.map(parseInput);
+  const invalid = parsed.some((v) => typeof v === 'number' && !(Number.isFinite(v) && v > 0));
+  const changes: Record<string, PriceValue> = {};
   parsed.forEach((v, i) => {
-    if (v !== product.prices[i] && !(v == null && product.prices[i] == null)) changes[stores[i]] = v;
+    const before: PriceValue = product.absent?.[i] ? '.' : product.prices[i];
+    if (v !== before) changes[stores[i]] = v;
   });
   const changed = Object.keys(changes).length > 0;
+  const needsUpdate = Object.values(changes).includes('.') && scriptVersion > 0 && scriptVersion < SCRIPT_VERSION;
 
   return (
     <div className="card editor">
@@ -151,7 +168,7 @@ function PriceEditor({
         </div>
       )}
       <p className="card__note" style={{ margin: '0 0 6px' }}>
-        Prix au kilo (ou à l’unité). Laisser vide = pas de prix.
+        Prix au kilo (ou à l’unité). Vide = prix inconnu. « . » = absent de ce magasin.
       </p>
       {stores.map((s, i) => (
         <label key={s} className="price-row">
@@ -166,7 +183,8 @@ function PriceEditor({
           <span className="muted">€</span>
         </label>
       ))}
-      {invalid && <p className="error">Un prix n’est pas un nombre.</p>}
+      {invalid && <p className="error">Un prix n’est pas un nombre (ou « . » si l’article n’existe pas dans le magasin).</p>}
+      {needsUpdate && <p className="error">Pour enregistrer « . », mets d’abord à jour le script du tableau (Réglages).</p>}
       {error && <p className="error">{error}</p>}
       <div className="row" style={{ marginTop: 8 }}>
         <button
@@ -186,7 +204,7 @@ function PriceEditor({
         <span className="grow" />
         <button
           className="pill pill--sm pill--ink"
-          disabled={!changed || invalid || saving || !canWrite}
+          disabled={!changed || invalid || needsUpdate || saving || !canWrite}
           onClick={async () => {
             setSaving(true);
             setError(null);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { addItem, addRecipe, newId, type Recipe } from './core/list';
 import { fetchPriceTable, findProduct, norm, type PriceTable } from './core/sheet';
-import { sheetWrite, type SheetRequest } from './core/sheetWrite';
+import { sheetPing, sheetWrite, type PriceValue, type SheetRequest } from './core/sheetWrite';
 import { ArticlesScreen } from './screens/ArticlesScreen';
 import { ListScreen } from './screens/ListScreen';
 import { RecipesScreen } from './screens/RecipesScreen';
@@ -46,9 +46,10 @@ export function App() {
     }
   };
 
-  // Prix rechargés à chaque ouverture (la dernière copie sert hors ligne).
+  // Prix rechargés à chaque ouverture (la dernière copie sert hors ligne) ; version du script.
   useEffect(() => {
     void reload();
+    if (state.writeUrl) void sheetPing(state.writeUrl).then((v) => v && update((s) => ({ ...s, writeVersion: v })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -80,13 +81,13 @@ export function App() {
 
   /** « + plat » : nouveau plat, ouvert dans l'onglet Plats pour saisir ses ingrédients. */
   const createDish = (name: string) => {
-    const r: Recipe = { id: newId(), name, ingredients: [{ name: '' }] };
+    const r: Recipe = { id: newId(), name, ingredients: [] };
     update((s) => ({ ...s, recipes: [r, ...s.recipes] }));
     setNewDish(r.id);
     setTab('recipes');
   };
 
-  const savePrices = async (product: string, prices: Record<string, number | null>) => {
+  const savePrices = async (product: string, prices: Record<string, PriceValue>) => {
     const err = await write({ action: 'setPrices', product, prices });
     if (!err) {
       update((s) => ({ ...s, prices: s.prices ? withPrices(s.prices, product, prices) : s.prices }));
@@ -142,6 +143,7 @@ export function App() {
           state={state}
           update={update}
           openFirst={newDish}
+          onCreateProduct={createProduct}
           onCreated={(r) => {
             setNewDish(null);
             update((s) => ({ ...s, list: addRecipe(s.list, r) }));
@@ -186,11 +188,21 @@ function withProduct(t: PriceTable, name: string): PriceTable {
   return { ...t, products: [...t.products, { name, prices: t.stores.map(() => null) }] };
 }
 
-/** Copie locale du tableau avec les prix modifiés. */
-function withPrices(t: PriceTable, product: string, prices: Record<string, number | null>): PriceTable {
+/** Copie locale du tableau avec les prix modifiés ('.' = absent du magasin). */
+function withPrices(t: PriceTable, product: string, prices: Record<string, PriceValue>): PriceTable {
   const target = findProduct(t, product);
   return {
     ...t,
-    products: t.products.map((p) => (p === target ? { ...p, prices: p.prices.map((v, i) => (t.stores[i] in prices ? prices[t.stores[i]] : v)) } : p)),
+    products: t.products.map((p) => {
+      if (p !== target) return p;
+      const has = (i: number) => t.stores[i] in prices;
+      const val = (i: number) => prices[t.stores[i]];
+      const absent = t.stores.map((_, i) => (has(i) ? val(i) === '.' : !!p.absent?.[i]));
+      return {
+        ...p,
+        prices: p.prices.map((v, i) => (has(i) ? (typeof val(i) === 'number' ? (val(i) as number) : null) : v)),
+        ...(absent.some(Boolean) ? { absent } : { absent: undefined }),
+      };
+    }),
   };
 }

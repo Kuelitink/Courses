@@ -1,7 +1,7 @@
 {
   "name": "courses",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0",
   "type": "module",
   "description": "Liste de courses : prix au kilo par magasin (Google Sheets), plats → ingrédients, magasin le moins cher.",
   "scripts": {

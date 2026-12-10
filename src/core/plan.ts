@@ -11,7 +11,7 @@
  * - `best` : au prix le plus bas de tous les magasins (au moins 2 magasins comparés) → en stock ;
  * - `ok` : un peu plus cher que le moins cher, mais sous le seuil ;
  * - `tooExpensive` : plus de `seuil` au-dessus du moins cher → à ne pas acheter ici ;
- * - `absent` : pas de prix dans ce magasin, mais ailleurs ;
+ * - `absent` : pas de prix dans ce magasin (inconnu, ou « . » : l'article n'y existe pas), mais ailleurs ;
  * - `unknown` : aucun prix (absent du tableau).
  */
 
@@ -37,6 +37,8 @@ export interface ItemAdvice {
   /** Prix le plus bas tous magasins confondus, et où. */
   minPrice: number | null;
   cheapestStores: string[];
+  /** L'article n'existe pas dans le magasin étudié (« . » dans le tableau). */
+  notSold?: boolean;
   /** Écart au moins cher, en fraction (0,4 = +40 %). */
   overMin: number;
 }
@@ -98,7 +100,10 @@ export function adviseItems(table: PriceTable | null, items: ListItem[], storeIn
     const minPrice = Math.min(...known.map((x) => x.p));
     const cheapestStores = known.filter((x) => x.p <= minPrice + EPS).map((x) => table.stores[x.i]);
     const price = prices[storeIndex] ?? null;
-    if (price == null) return { item, status: 'absent', price, minPrice, cheapestStores, overMin: 0 };
+    if (price == null) {
+      const notSold = !!findProduct(table, item.name)?.absent?.[storeIndex];
+      return { item, status: 'absent', price, minPrice, cheapestStores, overMin: 0, ...(notSold ? { notSold } : {}) };
+    }
     const overMin = price / minPrice - 1;
     let status: Status;
     if (overMin <= EPS) status = known.length > 1 ? 'best' : 'ok';

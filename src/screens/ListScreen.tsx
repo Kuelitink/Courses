@@ -282,7 +282,7 @@ function TodoCard(props: {
         )}
         {show && a.status === 'absent' && (
           <span className="card__note">
-            Pas de prix ici · {elsewhere} {euro.format(a.minPrice!)}
+            {a.notSold ? 'Pas dans ce magasin' : 'Pas de prix ici'} · {elsewhere} {euro.format(a.minPrice!)}
           </span>
         )}
       </div>

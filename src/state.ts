@@ -19,6 +19,8 @@ export interface AppState {
   /** Écriture dans le tableau : adresse du script Apps Script (…/exec) et code secret partagé. */
   writeUrl: string;
   writeSecret: string;
+  /** Version du script installé (0 = inconnue). */
+  writeVersion: number;
 }
 
 const KEY = 'courses:v1';
@@ -33,6 +35,7 @@ export const DEFAULT_STATE: AppState = {
   store: null,
   writeUrl: '',
   writeSecret: '',
+  writeVersion: 0,
 };
 
 export function loadState(): AppState {

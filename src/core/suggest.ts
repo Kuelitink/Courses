@@ -9,7 +9,8 @@ export interface Suggestions {
   canCreate: boolean;
 }
 
-export function suggest(q: string, table: PriceTable | null, recipes: Recipe[], max = 8): Suggestions {
+/** 5 au plus par défaut : la liste ne doit pas passer sous le clavier. */
+export function suggest(q: string, table: PriceTable | null, recipes: Recipe[], max = 5): Suggestions {
   const key = norm(q);
   if (!key) return { items: [], canCreate: false };
   // Rang : nom qui commence par le texte, puis mot qui commence par le texte, puis le contient.

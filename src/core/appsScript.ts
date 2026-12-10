@@ -4,7 +4,7 @@
  * secret, propre à chaque appli, empêche quiconque d'autre d'écrire.
  */
 /** Version du script : à augmenter quand il gagne une action (l'appli propose alors de le mettre à jour). */
-export const SCRIPT_VERSION = 2;
+export const SCRIPT_VERSION = 3;
 
 export function appsScriptSource(secret: string): string {
   return `// Courses : permet à l'appli d'écrire dans ce tableau (prix, nouveaux articles).
@@ -12,7 +12,7 @@ export function appsScriptSource(secret: string): string {
 // Qui a accès : tout le monde. Coller l'adresse obtenue (…/exec) dans l'appli.
 const SECRET = ${JSON.stringify(secret)};
 
-const VERSION = 2;
+const VERSION = 3;
 
 function doGet() {
   return json_({ ok: true, app: 'courses', version: VERSION });
@@ -104,7 +104,8 @@ function handle_(sheet, req) {
       const c = storeCol(s);
       if (c < 0) throw new Error('Magasin introuvable : ' + s);
       const v = prices[s];
-      sheet.getRange(r + 1, c + 1).setValue(v === null || v === '' ? '' : Number(v));
+      // '.' : l'article n'existe pas dans ce magasin.
+      sheet.getRange(r + 1, c + 1).setValue(v === null || v === '' ? '' : v === '.' ? '.' : Number(v));
     }
     return { ok: true };
   }

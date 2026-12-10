@@ -5,7 +5,7 @@
  * les produits, chaque case le prix au kilo (ou à l'unité) du produit dans ce magasin.
  * La ligne d'en-tête peut être précédée de lignes de titre (ex. « prix au kg » seul en B1) : c'est,
  * parmi les premières lignes, celle qui a le plus de cases de texte (hors prix) après la 1re colonne.
- * Les cases vides = prix inconnu. Les lignes sans nom de produit sont ignorées (ex. ligne de totaux).
+ * Les cases vides = prix inconnu ; « . » = l'article n'existe pas dans ce magasin. Les lignes sans nom de produit sont ignorées (ex. ligne de totaux).
  */
 
 export interface PriceTable {
@@ -15,9 +15,15 @@ export interface PriceTable {
 
 export interface Product {
   name: string;
-  /** Un prix par magasin (même ordre que `stores`), `null` si inconnu. */
+  /** Un prix par magasin (même ordre que `stores`), `null` si inconnu ou absent. */
   prices: (number | null)[];
+  /** Magasins où l'article n'existe pas (« . » dans la case). Absent = aucun. */
+  absent?: boolean[];
 }
+
+/** « . » dans une case : l'article n'existe pas dans ce magasin. */
+export const ABSENT_MARK = '.';
+export const isAbsentMark = (raw: string): boolean => raw.trim() === ABSENT_MARK;
 
 /** Découpe un CSV (guillemets, virgules et retours à la ligne dans les champs). */
 export function parseCsv(text: string): string[][] {
@@ -92,7 +98,8 @@ export function parsePriceTable(csv: string): PriceTable {
   for (const r of rows.slice(headerAt + 1)) {
     const name = (r[0] ?? '').trim();
     if (!name) continue;
-    products.push({ name, prices: cols.map((i) => parsePrice(r[i] ?? '')) });
+    const absent = cols.map((i) => isAbsentMark(r[i] ?? ''));
+    products.push({ name, prices: cols.map((i) => parsePrice(r[i] ?? '')), ...(absent.some(Boolean) ? { absent } : {}) });
   }
   return { stores, products };
 }

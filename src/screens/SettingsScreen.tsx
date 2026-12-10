@@ -96,7 +96,7 @@ export function SettingsScreen({
       <section className="card stack section">
         <span className="label">Mise à jour</span>
         <p className="hint" style={{ margin: 0 }}>
-          Courses v0.4.1{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
+          Courses v0.5{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
         </p>
         {apk ? (
           <a className="pill pill--sm pill--pop update-btn" href={apk.url} target="_blank" rel="noopener">
@@ -132,8 +132,12 @@ function WriteSettings({ state, update }: { state: AppState; update: Update }) {
   // Version du script installé (0 = inconnu ou injoignable).
   const [version, setVersion] = useState<number | null>(null);
   useEffect(() => {
-    if (state.writeUrl) void sheetPing(state.writeUrl).then(setVersion);
-  }, [state.writeUrl]);
+    if (state.writeUrl)
+      void sheetPing(state.writeUrl).then((v) => {
+        setVersion(v);
+        if (v) update((s) => ({ ...s, writeVersion: v }));
+      });
+  }, [state.writeUrl, update]);
   const outdated = !!state.writeUrl && version != null && version > 0 && version < SCRIPT_VERSION;
   // Code secret créé une fois, glissé dans le script à copier.
   useEffect(() => {
@@ -156,7 +160,7 @@ function WriteSettings({ state, update }: { state: AppState; update: Update }) {
       <span className="label">Modifier le tableau depuis l’appli</span>
       {outdated ? (
         <>
-          <p className="error">Le script du tableau est ancien : mets-le à jour pour renommer et supprimer des articles.</p>
+          <p className="error">Le script du tableau est ancien : mets-le à jour (renommer, supprimer, « . » pour un article absent d’un magasin).</p>
           <ol className="steps">
             <li>
               <button className="pill pill--sm pill--ink" onClick={() => void copy()}>
@@ -196,7 +200,7 @@ function WriteSettings({ state, update }: { state: AppState; update: Update }) {
             setStatus('Vérification…');
             const v = await sheetPing(url);
             if (v) {
-              update((s) => ({ ...s, writeUrl: url.trim() }));
+              update((s) => ({ ...s, writeUrl: url.trim(), writeVersion: v }));
               setVersion(v);
               setStatus(v < SCRIPT_VERSION ? 'Script trouvé, mais ancien : suis les étapes ci-dessus.' : 'Script trouvé : c’est branché.');
             } else setStatus('Le script ne répond pas. Vérifie l’adresse (…/exec) et « Qui a accès : tout le monde ».');

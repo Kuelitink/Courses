@@ -47,6 +47,7 @@ describe('script du tableau', () => {
     const { out, grid } = run(ROWS, { secret: 's3cret', action: 'setPrices', product: 'Pâtes', prices: { 'Magasin B': 1.25, 'magasin a': null } });
     expect(out).toEqual({ ok: true });
     expect(grid[2]).toEqual(['pâtes ', '', '1.25', '']);
+    expect(run(ROWS, { secret: 's3cret', action: 'setPrices', product: 'riz', prices: { 'Magasin A': '.' } }).grid[3]).toEqual(['Riz', '.', '3,5', '']);
   });
   it('renomme un article (sans créer de doublon)', () => {
     const { out, grid } = run(ROWS, { secret: 's3cret', action: 'renameProduct', product: 'riz', newName: 'Riz basmati' });

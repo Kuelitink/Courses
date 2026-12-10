@@ -4,7 +4,10 @@ export type SheetRequest =
   | { action: 'addProduct'; product: string }
   | { action: 'renameProduct'; product: string; newName: string }
   | { action: 'deleteProduct'; product: string }
-  | { action: 'setPrices'; product: string; prices: Record<string, number | null> };
+  /** Prix : nombre, `null` (effacer) ou '.' (l'article n'existe pas dans ce magasin). */
+  | { action: 'setPrices'; product: string; prices: Record<string, PriceValue> };
+
+export type PriceValue = number | null | '.';
 
 export interface WriteConfig {
   url: string;

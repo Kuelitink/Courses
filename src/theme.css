@@ -235,3 +235,11 @@ input[type='range'] { width: 100%; accent-color: var(--ink); }
 /* Réglages : installation du script */
 .steps { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: 6px; }
 .script { height: 160px; padding: 10px; font-family: ui-monospace, monospace; font-size: 11px; }
+
+/* Plat ouvert : saisi comme la liste */
+.recipe-edit { display: flex; flex-direction: column; gap: 10px; }
+.card-input--title { font-size: 20px; font-weight: 800; }
+.dot { flex: none; width: 10px; height: 10px; margin: 0 6px; border-radius: 50%; background: var(--dash); }
+.cards .card-new.card--child { min-height: 48px; }
+.cards .suggest.card--child { margin-left: 30px; }
+.recipe-edit__actions { align-items: center; padding: 0 2px; }
