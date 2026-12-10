@@ -1,0 +1,52 @@
+/** État de l'appli, gardé sur l'appareil (localStorage). */
+
+import { useEffect, useState } from 'react';
+import type { ListItem } from './core/plan';
+import type { Recipe } from './core/list';
+import type { PriceTable } from './core/sheet';
+
+export interface AppState {
+  sheetUrl: string;
+  /** Seuil « beaucoup trop cher », en fraction au-dessus du moins cher (0,3 = +30 %). */
+  threshold: number;
+  list: ListItem[];
+  recipes: Recipe[];
+  /** Dernière copie du tableau (hors ligne). */
+  prices: PriceTable | null;
+  pricesAt: number | null;
+  /** Magasin choisi à la main (sinon le conseillé). */
+  store: string | null;
+}
+
+const KEY = 'courses:v1';
+
+export const DEFAULT_STATE: AppState = {
+  sheetUrl: '',
+  threshold: 0.3,
+  list: [],
+  recipes: [],
+  prices: null,
+  pricesAt: null,
+  store: null,
+};
+
+export function loadState(): AppState {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? { ...DEFAULT_STATE, ...(JSON.parse(raw) as Partial<AppState>) } : DEFAULT_STATE;
+  } catch {
+    return DEFAULT_STATE;
+  }
+}
+
+export function useAppState(): [AppState, (fn: (s: AppState) => AppState) => void] {
+  const [state, setState] = useState(loadState);
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch {
+      /* stockage plein : on garde l'état en mémoire */
+    }
+  }, [state]);
+  return [state, setState];
+}

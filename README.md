@@ -1,0 +1,36 @@
+# Courses
+
+Appli Android (APK) de liste de courses, construite comme [Planning](https://github.com/Kuelitink/Planning)
+(React + Vite + TypeScript, empaquetée par Capacitor).
+
+- **Prix** : lus dans un tableau Google Sheets (une ligne par produit, une colonne par magasin, prix au
+  kilo ou à l'unité). Coller le lien du tableau dans Réglages ; il doit être partagé « Tous les
+  utilisateurs disposant du lien ». Les prix sont rechargés à chaque ouverture, la dernière copie sert
+  hors ligne.
+- **Liste** : taper un produit (suggestions tirées du tableau) ou le nom d'un plat : ses ingrédients
+  s'ajoutent, avec leurs quantités. Les doublons sont fusionnés.
+- **Plats** : plat → ingrédients et quantités (kg ou unités).
+- **Magasin conseillé** : celui où la liste revient le moins cher (règle en tête de `src/core/plan.ts`).
+  Dans ce magasin, chaque article est marqué :
+  - **vert** : prix le plus bas de tous les magasins → prendre du stock ;
+  - **rouge** : plus de 30 % (réglable) au-dessus du moins cher → ne pas l'acheter ici ;
+  - **gris** : pas de prix dans ce magasin, avec le magasin le moins cher.
+- Les données (liste, plats, réglages) restent sur le téléphone (localStorage).
+
+## Commandes
+
+```bash
+npm install
+npm run dev          # http://localhost:5173 (dans le navigateur, Google bloque la lecture du tableau : CORS)
+npm test
+npm run typecheck
+npm run build:android                      # appli web copiée dans android/
+cd android && ./gradlew assembleDebug      # APK de test (JDK 21 et SDK Android requis)
+node scripts/gen-icons.mjs                 # régénère les icônes
+```
+
+## APK
+
+Chaque push sur `main` lance `.github/workflows/android.yml` : tests, APK signée, publiée dans une
+release `apk-<numéro>`. Une seule fois : ajouter le secret `ANDROID_KEYSTORE_PASSWORD` (Settings ›
+Secrets and variables › Actions). Réglages › « Nouvelle version » propose la mise à jour.

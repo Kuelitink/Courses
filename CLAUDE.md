@@ -1,0 +1,11 @@
+# Courses — notes pour Claude
+
+- **Pousser directement sur `main`**, sans branche ni pull request. Chaque push lance les tests et
+  l'APK publiée en release (`.github/workflows/android.yml`).
+- Avant de pousser : `npm test`, `npm run typecheck` et `npm run build` doivent passer.
+- Interface, commentaires et messages de commit en français ; DA « Trait fin » comme Planning (`src/theme.css`).
+- Dépôt public : ne pas y mettre le lien du tableau de prix ni de données personnelles ; tests avec
+  données fictives.
+- `android/courses-release.p12` (clé de signature) est créé par le workflow et protégé par le secret
+  `ANDROID_KEYSTORE_PASSWORD` : ne jamais le supprimer ni le remplacer.
+- Lecture du tableau dans l'APK : `CapacitorHttp` (capacitor.config.ts) évite le blocage CORS de Google.
