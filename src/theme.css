@@ -70,16 +70,6 @@ a { color: var(--ink); font-weight: 700; }
   font-size: 16px;
 }
 .field--title { font-family: var(--font-display); font-size: 20px; margin-bottom: 8px; }
-.qty {
-  width: 64px;
-  height: 40px;
-  flex: none;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card);
-  text-align: center;
-}
 
 .pill {
   height: 44px;
@@ -100,59 +90,71 @@ a { color: var(--ink); font-weight: 700; }
 .link { border: none; background: none; font-weight: 800; color: var(--muted); padding: 8px; }
 .link--danger { color: var(--bad); }
 
-/* Ajout avec suggestions */
-.add { position: relative; margin-bottom: 16px; }
-.suggest {
-  position: absolute;
-  z-index: 5;
-  left: 0;
-  right: 0;
-  top: 52px;
-  background: var(--card);
+/* Encadré du magasin conseillé (en haut à droite) */
+.store-box {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  max-width: 55%;
+  padding: 6px 12px;
   border: var(--stroke);
-  border-radius: 14px;
-  overflow: hidden;
+  border-radius: 12px;
+  background: var(--card);
+  text-align: right;
 }
-.suggest__row { display: block; width: 100%; text-align: left; padding: 12px 14px; border: none; border-bottom: 1px solid var(--line); background: none; font-weight: 700; }
+.store-box__label { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.store-box__name { font-family: var(--font-display); font-size: 16px; font-weight: 600; line-height: 1.2; }
+
+/* Liste façon Keep : une « note » blanche, une ligne par article, édition directe */
+.note { position: relative; overflow: hidden; background: var(--card); border: var(--stroke); border-radius: 18px; padding: 6px 0; }
+.rows { display: flex; flex-direction: column; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 2px 6px 2px 0;
+  background: var(--card);
+}
+.row--best { background: var(--best-bg); }
+.row--best .row__note { color: var(--best); font-weight: 800; }
+.row--bad { background: var(--bad-bg); }
+.row--bad .row__note { color: var(--bad); font-weight: 800; }
+.row--focus { box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line); }
+.handle {
+  width: 28px;
+  align-self: stretch;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  opacity: 0.55;
+  touch-action: none;
+  cursor: grab;
+}
+.box { width: 24px; height: 24px; flex: none; border: 2px solid var(--muted); border-radius: 5px; background: var(--card); font-weight: 800; padding: 0; font-size: 14px; line-height: 1; }
+.box--on { background: var(--muted); color: #fff; }
+.row__body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 4px 0; }
+.row-input { width: 100%; border: none; outline: none; background: transparent; padding: 4px 0; font-size: 17px; font-weight: 700; }
+.row-input::placeholder { color: var(--muted); font-weight: 600; }
+.row__note { font-size: 13px; color: var(--muted); font-weight: 600; line-height: 1.3; }
+.row-new { display: flex; align-items: center; gap: 8px; min-height: 48px; padding-left: 28px; padding-right: 12px; }
+.plus { width: 24px; flex: none; text-align: center; font-size: 24px; line-height: 1; color: var(--muted); }
+.row--done .row__name { flex: 1; font-size: 16px; color: var(--muted); text-decoration: line-through; }
+.done-head { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 0; border-top: 1px solid var(--line); padding: 4px 6px 0 6px; }
+.done-toggle { display: flex; align-items: center; gap: 8px; border: none; background: none; min-height: 44px; font-weight: 800; color: var(--muted); }
+.chev { display: inline-block; width: 18px; font-size: 22px; line-height: 1; transition: transform 120ms; }
+.chev--open { transform: rotate(90deg); }
+
+.suggest { margin: 0 12px 8px 60px; border: var(--stroke); border-radius: 12px; overflow: hidden; background: var(--card); }
+.suggest__row { display: block; width: 100%; text-align: left; padding: 11px 12px; border: none; border-bottom: 1px solid var(--line); background: none; font-weight: 700; }
 .suggest__row:last-child { border-bottom: none; }
 .tag { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--pop); font-size: 12px; font-weight: 800; }
 
-/* Magasin conseillé */
-.store-card { margin-bottom: 14px; }
-.store-card__head { display: flex; flex-direction: column; gap: 2px; }
-.store-name { font-family: var(--font-display); font-size: 24px; font-weight: 600; }
-.chips { display: flex; gap: 6px; overflow-x: auto; margin: 10px -14px 0; padding: 0 14px 4px; }
-.chip { flex: none; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); font-weight: 700; font-size: 13px; }
-.chip--on { background: var(--picked); border: var(--stroke); }
-.legend { margin: 8px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.dot { display: inline-block; width: 12px; height: 12px; border-radius: 4px; }
-.dot--best { background: var(--best); }
-.dot--bad { background: var(--bad); margin-left: 8px; }
-
-/* Articles */
-.item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 6px 10px 12px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-left: 6px solid var(--line);
-  border-radius: 14px;
-}
-.item--best { background: var(--best-bg); border-color: var(--best); }
-.item--best .item__note { color: var(--best); font-weight: 800; }
-.item--bad { background: var(--bad-bg); border-color: var(--bad); }
-.item--bad .item__note { color: var(--bad); font-weight: 800; }
-.item--away { background: var(--away-bg); }
-.item--done { opacity: 0.55; }
-.item--done .item__name { text-decoration: line-through; }
-.item__body { flex: 1; min-width: 0; }
-.item__name { font-weight: 800; font-size: 17px; }
-.item__note { font-size: 13px; color: var(--muted); font-weight: 600; line-height: 1.35; }
-.item__from { font-size: 12px; color: var(--muted); }
-.box { width: 28px; height: 28px; flex: none; border: var(--stroke); border-radius: 8px; background: var(--card); font-weight: 800; padding: 0; }
-.box--on { background: var(--ink); color: #fff; }
+.update-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--ink); align-self: flex-start; }
 
 /* Classement des magasins */
 .rank { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; }

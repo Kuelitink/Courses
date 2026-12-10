@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { csvUrls, parseCsv, parsePrice, parsePriceTable } from '../src/core/sheet';
 import { adviseItems, basketTotal, summarizeStores } from '../src/core/plan';
-import { addItem, addRecipe, type Recipe } from '../src/core/list';
+import { addItem, addRecipe, moveItem, toggleItem, type Recipe } from '../src/core/list';
 
 const CSV = [
   '"Produit / magasin ","prix au kg Magasin A ","Magasin B","magasin C",""',
@@ -14,7 +14,7 @@ const CSV = [
 ].join('\n');
 
 const table = parsePriceTable(CSV);
-const item = (name: string, qty = 1) => ({ id: name, name, qty, done: false, from: [] });
+const item = (name: string) => ({ id: name, name, done: false, from: [] as string[] });
 
 describe('tableau', () => {
   it('lit les magasins, produits et prix', () => {
@@ -46,13 +46,13 @@ describe('tableau', () => {
 });
 
 describe('conseils', () => {
-  const list = [item('Pâtes', 2), item('riz'), item('savon'), item('pain'), item('tomates')];
+  const list = [item('Pâtes'), item('riz'), item('savon'), item('pain'), item('tomates')];
 
   it('classe les magasins par coût estimé de la liste', () => {
     const s = summarizeStores(table, list);
-    // A : pâtes 2,2 + riz max 3,5 + savon max 11,3 = 17 ; B : 3 + 3,5 + 11,3 = 17,8 ; C : pâtes max 3 + 2 + 10 = 15
+    // A : pâtes 1,1 + riz max 3,5 + savon max 11,3 = 15,9 ; B : 1,5 + 3,5 + 11,3 = 16,3 ; C : pâtes max 1,5 + 2 + 10 = 13,5
     expect(s.map((x) => x.store)).toEqual(['Magasin C', 'Magasin A', 'Magasin B']);
-    expect(s[0].estimate).toBeCloseTo(15);
+    expect(s[0].estimate).toBeCloseTo(13.5);
     expect(s[0].covered).toBe(2);
     expect(s[0].priced).toBe(3);
     expect(s[0].bestCount).toBe(2);
@@ -84,17 +84,32 @@ describe('conseils', () => {
   });
 
   it('total du panier dans un magasin', () => {
-    expect(basketTotal(adviseItems(table, [item('riz', 2), item('savon')], 2, 0.3))).toBeCloseTo(14);
+    expect(basketTotal(adviseItems(table, [item('riz'), item('savon')], 2, 0.3))).toBeCloseTo(12);
   });
 });
 
 describe('liste', () => {
-  const recipe: Recipe = { id: 'r', name: 'Pâtes pesto', ingredients: [{ name: 'pâtes', qty: 0.5 }, { name: 'pesto', qty: 0.19 }] };
-  it('ajoute les ingrédients d’un plat et fusionne les doublons', () => {
-    let l = addItem([], 'Pâtes', 1);
-    l = addRecipe(l, recipe, 2);
-    expect(l).toHaveLength(2);
-    expect(l[0]).toMatchObject({ name: 'Pâtes', qty: 2, from: ['Pâtes pesto'] });
-    expect(l[1]).toMatchObject({ name: 'pesto', qty: 0.38 });
+  const recipe: Recipe = { id: 'r', name: 'Pâtes pesto', ingredients: [{ name: 'pâtes' }, { name: 'pesto' }] };
+  it('ajoute les ingrédients d’un plat sans doublons', () => {
+    let l = addItem([], 'Pâtes').list;
+    l = addRecipe(l, recipe);
+    expect(l.map((i) => [i.name, i.from])).toEqual([
+      ['Pâtes', ['Pâtes pesto']],
+      ['pesto', ['Pâtes pesto']],
+    ]);
+  });
+  it('ajoute à une position, avant les articles cochés', () => {
+    let l = ['a', 'b', 'c'].reduce((acc, n) => addItem(acc, n).list, [] as ReturnType<typeof addItem>['list']);
+    l = toggleItem(l, l[0].id);
+    expect(l.map((i) => i.name)).toEqual(['b', 'c', 'a']);
+    l = addItem(l, 'd', undefined, 1).list;
+    expect(l.map((i) => i.name)).toEqual(['b', 'd', 'c', 'a']);
+    l = toggleItem(l, l[3].id);
+    expect(l.map((i) => [i.name, i.done])).toEqual([['b', false], ['d', false], ['c', false], ['a', false]]);
+  });
+  it('déplace un article', () => {
+    const l = ['a', 'b', 'c'].reduce((acc, n) => addItem(acc, n).list, [] as ReturnType<typeof addItem>['list']);
+    expect(moveItem(l, l[0].id, 2).map((i) => i.name)).toEqual(['b', 'c', 'a']);
+    expect(moveItem(l, l[2].id, 0).map((i) => i.name)).toEqual(['c', 'a', 'b']);
   });
 });

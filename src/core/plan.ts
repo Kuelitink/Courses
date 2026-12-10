@@ -1,7 +1,7 @@
 /**
  * Choix du magasin et conseils par article.
  *
- * Coût de la liste dans un magasin : Σ prix × quantité. Quand le magasin n'a pas de prix pour un
+ * Coût de la liste dans un magasin : Σ prix (un kilo ou une unité par article, sans quantités). Quand le magasin n'a pas de prix pour un
  * article, on compte le prix le plus haut des autres magasins (un article absent oblige à l'acheter
  * ailleurs : un magasin qui n'a que la moitié de la liste ne doit pas passer devant). Le magasin
  * conseillé est celui dont ce coût est le plus bas ; à égalité, celui qui a le plus d'articles au
@@ -20,8 +20,6 @@ import { findProduct, type PriceTable } from './sheet';
 export interface ListItem {
   id: string;
   name: string;
-  /** Kilos (ou unités, selon le prix du tableau). */
-  qty: number;
   done: boolean;
   /** Plats d'où vient l'article. */
   from: string[];
@@ -69,7 +67,7 @@ export function summarizeStores(table: PriceTable, items: ListItem[]): StoreSumm
     let estimate = 0;
     let covered = 0;
     let bestCount = 0;
-    for (const { item, prices } of rows) {
+    for (const { prices } of rows) {
       const known = prices.filter((p): p is number => p != null);
       const min = Math.min(...known);
       const max = Math.max(...known);
@@ -77,9 +75,9 @@ export function summarizeStores(table: PriceTable, items: ListItem[]): StoreSumm
       if (p != null) {
         covered++;
         if (known.length > 1 && p <= min + EPS) bestCount++;
-        estimate += p * item.qty;
+        estimate += p;
       } else {
-        estimate += max * item.qty;
+        estimate += max;
       }
     }
     return { store, index, estimate, covered, priced: rows.length, bestCount };
@@ -111,5 +109,5 @@ export function adviseItems(table: PriceTable | null, items: ListItem[], storeIn
 export function basketTotal(advice: ItemAdvice[]): number {
   return advice
     .filter((a) => !a.item.done && (a.status === 'best' || a.status === 'ok') && a.price != null)
-    .reduce((sum, a) => sum + a.price! * a.item.qty, 0);
+    .reduce((sum, a) => sum + a.price!, 0);
 }

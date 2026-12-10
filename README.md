@@ -7,9 +7,10 @@ Appli Android (APK) de liste de courses, construite comme [Planning](https://git
   kilo ou à l'unité). Coller le lien du tableau dans Réglages ; il doit être partagé « Tous les
   utilisateurs disposant du lien ». Les prix sont rechargés à chaque ouverture, la dernière copie sert
   hors ligne.
-- **Liste** : taper un produit (suggestions tirées du tableau) ou le nom d'un plat : ses ingrédients
-  s'ajoutent, avec leurs quantités. Les doublons sont fusionnés.
-- **Plats** : plat → ingrédients et quantités (kg ou unités).
+- **Liste**, comme une liste Google Keep : « + Élément de liste », Entrée passe à la ligne suivante,
+  on modifie un article en tapant dessus, on le déplace par sa poignée, les articles cochés se rangent
+  en bas (repliés). Un nom de plat ajoute ses ingrédients. Pas de quantités.
+- **Plats** : plat → ingrédients.
 - **Magasin conseillé** : celui où la liste revient le moins cher (règle en tête de `src/core/plan.ts`).
   Dans ce magasin, chaque article est marqué :
   - **vert** : prix le plus bas de tous les magasins → prendre du stock ;
@@ -33,4 +34,4 @@ node scripts/gen-icons.mjs                 # régénère les icônes
 
 Chaque push sur `main` lance `.github/workflows/android.yml` : tests, APK signée, publiée dans une
 release `apk-<numéro>`. Une seule fois : ajouter le secret `ANDROID_KEYSTORE_PASSWORD` (Settings ›
-Secrets and variables › Actions). Réglages › « Nouvelle version » propose la mise à jour.
+Secrets and variables › Actions). Réglages › « Rechercher une mise à jour » propose la nouvelle APK.

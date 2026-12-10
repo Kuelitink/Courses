@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { adviseItems, basketTotal, summarizeStores, type ItemAdvice, type ListItem } from './core/plan';
-import { addItem, addRecipe, findRecipe, newId, type Recipe } from './core/list';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
+import { adviseItems, summarizeStores, type ItemAdvice, type ListItem } from './core/plan';
+import { addItem, addRecipe, findRecipe, moveItem, newId, toggleItem, type Recipe } from './core/list';
 import { fetchPriceTable, norm, type PriceTable } from './core/sheet';
 import { useAppState, type AppState } from './state';
 import { BUILD_NUMBER, isNative } from './native/platform';
@@ -41,7 +42,7 @@ export function App() {
 
   return (
     <div className="app">
-      {tab === 'list' && <ListScreen state={state} update={update} />}
+      {tab === 'list' && <ListScreen state={state} update={update} goStores={() => setTab('stores')} />}
       {tab === 'stores' && <StoresScreen state={state} update={update} goList={() => setTab('list')} />}
       {tab === 'recipes' && <RecipesScreen state={state} update={update} />}
       {tab === 'settings' && <SettingsScreen state={state} update={update} reload={reload} loading={loading} error={error} />}
@@ -79,160 +80,298 @@ function useStore(state: AppState) {
   }, [state.prices, state.list, state.store]);
 }
 
-/* --- Liste ---------------------------------------------------------------- */
+/* --- Liste (façon Google Keep) ------------------------------------------- */
 
-function ListScreen({ state, update }: { state: AppState; update: Update }) {
+function ListScreen({ state, update, goStores }: { state: AppState; update: Update; goStores: () => void }) {
   const { table, ranking, index } = useStore(state);
   const advice = useMemo(
     () => (index >= 0 ? adviseItems(table, state.list, index, state.threshold) : adviseItems(null, state.list, 0, state.threshold)),
     [table, state.list, index, state.threshold],
   );
   const storeName = table && index >= 0 ? table.stores[index] : null;
-  const best = ranking[0];
+  const picked = !!state.store && storeName !== ranking[0]?.store;
   const todo = advice.filter((a) => !a.item.done);
   const done = advice.filter((a) => a.item.done);
-  const setItems = (fn: (l: ListItem[]) => ListItem[]) => update((s) => ({ ...s, list: fn(s.list) }));
+  const [showDone, setShowDone] = useState(false);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const inputs = useRef(new Map<string, HTMLInputElement>());
+  const newRef = useRef<HTMLInputElement>(null);
+  const setList = (fn: (l: ListItem[]) => ListItem[]) => update((s) => ({ ...s, list: fn(s.list) }));
+
+  // Focus demandé (ligne précédente après effacement, etc.).
+  const [wantFocus, setWantFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wantFocus) return;
+    const el = wantFocus === 'new' ? newRef.current : inputs.current.get(wantFocus);
+    if (el) {
+      el.focus();
+      if (wantFocus !== 'new') el.setSelectionRange(el.value.length, el.value.length);
+    }
+    setWantFocus(null);
+  }, [wantFocus]);
+
+  /** Valide la ligne « Élément de liste » : un plat ajoute ses ingrédients. */
+  const commitDraft = (name = draft, recipe?: Recipe) => {
+    const r = recipe ?? findRecipe(state.recipes, name);
+    if (r) setList((l) => addRecipe(l, r));
+    else if (name.trim()) setList((l) => addItem(l, name).list);
+    setDraft('');
+    setWantFocus('new');
+  };
+
+  const drag = useDrag(todo.map((a) => a.item.id), (id, to) => setList((l) => moveItem(l, id, to)));
+  const suggestions = useMemo(() => suggest(draft, state.prices, state.recipes), [draft, state.prices, state.recipes]);
 
   return (
     <>
       <header className="header">
         <h1 className="title">Courses</h1>
+        {storeName && todo.length > 0 && (
+          <button className="store-box" onClick={goStores}>
+            <span className="store-box__label">{picked ? 'Magasin choisi' : 'Magasin conseillé'}</span>
+            <span className="store-box__name">{storeName}</span>
+          </button>
+        )}
       </header>
 
-      <AddBox state={state} update={update} />
+      <div className="note">
+        <div className="rows" ref={drag.containerRef}>
+          {todo.map((a, i) => (
+            <TodoRow
+              key={a.item.id}
+              a={a}
+              storeName={storeName}
+              focused={focusId === a.item.id}
+              dragStyle={drag.styleFor(a.item.id)}
+              onHandleDown={(e) => drag.start(e, a.item.id)}
+              inputRef={(el) => (el ? inputs.current.set(a.item.id, el) : inputs.current.delete(a.item.id))}
+              onFocus={() => setFocusId(a.item.id)}
+              onBlur={() => {
+                setFocusId((f) => (f === a.item.id ? null : f));
+                if (!a.item.name.trim()) setList((l) => l.filter((x) => x.id !== a.item.id));
+              }}
+              onRename={(name) => setList((l) => l.map((x) => (x.id === a.item.id ? { ...x, name } : x)))}
+              onEnter={() => {
+                // Comme Keep : Entrée ouvre une ligne vide juste en dessous.
+                const id = newId();
+                setList((l) => {
+                  const t = l.filter((x) => !x.done);
+                  const pos = t.findIndex((x) => x.id === a.item.id) + 1;
+                  return [...t.slice(0, pos), { id, name: '', done: false, from: [] }, ...t.slice(pos), ...l.filter((x) => x.done)];
+                });
+                setWantFocus(id);
+              }}
+              onBackspaceEmpty={() => {
+                setList((l) => l.filter((x) => x.id !== a.item.id));
+                setWantFocus(i > 0 ? todo[i - 1].item.id : 'new');
+              }}
+              onToggle={() => setList((l) => toggleItem(l, a.item.id))}
+              onDelete={() => setList((l) => l.filter((x) => x.id !== a.item.id))}
+            />
+          ))}
+        </div>
 
-      {storeName && todo.length > 0 && (
-        <div className="card store-card">
-          <div className="store-card__head">
-            <span className="muted">{state.store && storeName !== best?.store ? 'Magasin choisi' : 'Magasin conseillé'}</span>
-            <strong className="store-name">{storeName}</strong>
-            <span className="muted">≈ {euro.format(basketTotal(advice))} ici</span>
-          </div>
-          <div className="chips">
-            {ranking.map((r, i) => (
+        <div className="row-new">
+          <span className="plus" aria-hidden="true">
+            +
+          </span>
+          <input
+            ref={newRef}
+            className="row-input"
+            placeholder="Élément de liste"
+            value={draft}
+            enterKeyHint="next"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitDraft();
+              }
+            }}
+            onBlur={() => draft.trim() && commitDraft()}
+          />
+        </div>
+        {suggestions.length > 0 && (
+          <div className="suggest">
+            {suggestions.map((s) => (
               <button
-                key={r.store}
-                className={r.index === index ? 'chip chip--on' : 'chip'}
-                onClick={() => update((s) => ({ ...s, store: i === 0 ? null : r.store }))}
+                key={(s.recipe ? 'r:' : 'p:') + s.name}
+                className="suggest__row"
+                // mousedown : avant le blur du champ, qui validerait le texte tapé.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  commitDraft(s.name, s.recipe);
+                }}
               >
-                {i === 0 ? '★ ' : ''}
-                {r.store}
+                {s.recipe && <span className="tag">plat</span>}
+                {s.name}
+                {s.recipe && <span className="muted"> · {s.recipe.ingredients.map((g) => g.name).join(', ')}</span>}
               </button>
             ))}
           </div>
-          <Legend />
-        </div>
-      )}
+        )}
 
-      {!state.list.length && <p className="empty">Liste vide. Tape un produit ou le nom d’un plat.</p>}
-
-      <div className="stack">
-        {todo.map((a) => (
-          <ItemRow key={a.item.id} a={a} storeName={storeName} setItems={setItems} />
-        ))}
+        {done.length > 0 && (
+          <>
+            <div className="done-head">
+              <button className="done-toggle" onClick={() => setShowDone((v) => !v)} aria-expanded={showDone}>
+                <span className={showDone ? 'chev chev--open' : 'chev'} aria-hidden="true">
+                  ›
+                </span>
+                {done.length} élément{done.length > 1 ? 's' : ''} coché{done.length > 1 ? 's' : ''}
+              </button>
+              {showDone && (
+                <button className="link" onClick={() => setList((l) => l.filter((i) => !i.done))}>
+                  Tout supprimer
+                </button>
+              )}
+            </div>
+            {showDone &&
+              done.map((a) => (
+                <div key={a.item.id} className="row row--done">
+                  <span className="handle" />
+                  <button className="box box--on" aria-label="Décocher" onClick={() => setList((l) => toggleItem(l, a.item.id))}>
+                    ✓
+                  </button>
+                  <span className="row__name">{a.item.name}</span>
+                  <button className="icon-btn" aria-label="Supprimer" onClick={() => setList((l) => l.filter((x) => x.id !== a.item.id))}>
+                    ×
+                  </button>
+                </div>
+              ))}
+          </>
+        )}
       </div>
-
-      {done.length > 0 && (
-        <section className="section">
-          <div className="title-row">
-            <p className="section-label">Dans le panier ({done.length})</p>
-            <button className="link" onClick={() => setItems((l) => l.filter((i) => !i.done))}>
-              Retirer
-            </button>
-          </div>
-          <div className="stack">
-            {done.map((a) => (
-              <ItemRow key={a.item.id} a={a} storeName={storeName} setItems={setItems} />
-            ))}
-          </div>
-        </section>
-      )}
     </>
   );
 }
 
-function Legend() {
-  return (
-    <p className="legend">
-      <span className="dot dot--best" /> moins cher ici : prends du stock <span className="dot dot--bad" /> trop cher ici
-    </p>
-  );
-}
-
-function ItemRow({ a, storeName, setItems }: { a: ItemAdvice; storeName: string | null; setItems: (fn: (l: ListItem[]) => ListItem[]) => void }) {
-  const { item } = a;
-  const patch = (p: Partial<ListItem>) => setItems((l) => l.map((i) => (i.id === item.id ? { ...i, ...p } : i)));
+function TodoRow(props: {
+  a: ItemAdvice;
+  storeName: string | null;
+  focused: boolean;
+  dragStyle: React.CSSProperties | undefined;
+  onHandleDown: (e: React.PointerEvent) => void;
+  inputRef: (el: HTMLInputElement | null) => void;
+  onFocus: () => void;
+  onBlur: () => void;
+  onRename: (name: string) => void;
+  onEnter: () => void;
+  onBackspaceEmpty: () => void;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  const { a, storeName } = props;
   const elsewhere = a.cheapestStores.join(', ');
   let note: string | null = null;
-  if (!item.done && storeName) {
-    if (a.status === 'best') note = `Meilleur prix (${euro.format(a.price!)}) : prends du stock`;
+  if (storeName && a.item.name.trim()) {
+    if (a.status === 'best') note = `Meilleur prix ${euro.format(a.price!)} · prends du stock`;
     else if (a.status === 'ok') note = `${euro.format(a.price!)}${a.overMin > 0 ? ` · ${pct(a.overMin)} vs ${elsewhere}` : ''}`;
-    else if (a.status === 'tooExpensive') note = `Trop cher ici (${euro.format(a.price!)}, ${pct(a.overMin)}) : n’achète pas, ${elsewhere} à ${euro.format(a.minPrice!)}`;
-    else if (a.status === 'absent') note = `Pas de prix ici · ${elsewhere} à ${euro.format(a.minPrice!)}`;
-    else note = 'Pas dans le tableau des prix';
+    else if (a.status === 'tooExpensive') note = `Trop cher ici (${euro.format(a.price!)}) · ${elsewhere} ${euro.format(a.minPrice!)}`;
+    else if (a.status === 'absent') note = `Pas de prix ici · ${elsewhere} ${euro.format(a.minPrice!)}`;
   }
-  const tone = item.done ? '' : a.status === 'best' ? ' item--best' : a.status === 'tooExpensive' ? ' item--bad' : a.status === 'absent' ? ' item--away' : '';
+  const from = a.item.from.length ? `pour ${a.item.from.join(', ')}` : null;
+  const tone = a.status === 'best' ? ' row--best' : a.status === 'tooExpensive' ? ' row--bad' : '';
   return (
-    <div className={`item${tone}${item.done ? ' item--done' : ''}`}>
-      <button className={item.done ? 'box box--on' : 'box'} aria-label="Dans le panier" onClick={() => patch({ done: !item.done })}>
-        {item.done ? '✓' : ''}
-      </button>
-      <div className="item__body">
-        <div className="item__name">{item.name}</div>
-        {note && <div className="item__note">{note}</div>}
-        {item.from.length > 0 && <div className="item__from">pour {item.from.join(', ')}</div>}
+    <div className={`row${tone}${props.focused ? ' row--focus' : ''}`} data-row={a.item.id} style={props.dragStyle}>
+      <span className="handle" aria-label="Déplacer" onPointerDown={props.onHandleDown}>
+        <svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true">
+          <g fill="currentColor">
+            <circle cx="4" cy="4" r="1.6" />
+            <circle cx="10" cy="4" r="1.6" />
+            <circle cx="4" cy="9" r="1.6" />
+            <circle cx="10" cy="9" r="1.6" />
+            <circle cx="4" cy="14" r="1.6" />
+            <circle cx="10" cy="14" r="1.6" />
+          </g>
+        </svg>
+      </span>
+      <button className="box" aria-label="Cocher" onClick={props.onToggle} />
+      <div className="row__body">
+        <input
+          ref={props.inputRef}
+          className="row-input"
+          value={a.item.name}
+          enterKeyHint="next"
+          onFocus={props.onFocus}
+          onBlur={props.onBlur}
+          onChange={(e) => props.onRename(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              props.onEnter();
+            } else if (e.key === 'Backspace' && !a.item.name) {
+              e.preventDefault();
+              props.onBackspaceEmpty();
+            }
+          }}
+        />
+        {(note || from) && <div className="row__note">{[note, from].filter(Boolean).join(' · ')}</div>}
       </div>
-      <input
-        className="qty"
-        type="number"
-        inputMode="decimal"
-        min={0}
-        step={0.1}
-        aria-label="Quantité (kg ou unités)"
-        value={item.qty}
-        onChange={(e) => patch({ qty: Math.max(0, Number(e.target.value) || 0) })}
-      />
-      <button className="icon-btn" aria-label="Supprimer" onClick={() => setItems((l) => l.filter((i) => i.id !== item.id))}>
-        ×
-      </button>
-    </div>
-  );
-}
-
-/** Saisie avec suggestions : produits du tableau et plats. Un plat ajoute ses ingrédients. */
-function AddBox({ state, update }: { state: AppState; update: Update }) {
-  const [q, setQ] = useState('');
-  const suggestions = useMemo(() => suggest(q, state.prices, state.recipes), [q, state.prices, state.recipes]);
-
-  const add = (name: string, recipe?: Recipe) => {
-    const r = recipe ?? findRecipe(state.recipes, name);
-    update((s) => ({ ...s, list: r ? addRecipe(s.list, r) : addItem(s.list, name) }));
-    setQ('');
-  };
-
-  return (
-    <div className="add">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (q.trim()) add(q);
-        }}
-      >
-        <input className="field" placeholder="Ajouter un produit ou un plat…" value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="done" />
-      </form>
-      {suggestions.length > 0 && (
-        <div className="suggest">
-          {suggestions.map((s) => (
-            <button key={(s.recipe ? 'r:' : 'p:') + s.name} className="suggest__row" onClick={() => add(s.name, s.recipe)}>
-              {s.recipe && <span className="tag">plat</span>}
-              {s.name}
-              {s.recipe && <span className="muted"> · {s.recipe.ingredients.length} ingrédients</span>}
-            </button>
-          ))}
-        </div>
+      {props.focused && (
+        <button className="icon-btn" aria-label="Supprimer" onMouseDown={(e) => e.preventDefault()} onClick={props.onDelete}>
+          ×
+        </button>
       )}
     </div>
   );
+}
+
+/** Glisser-déposer par la poignée : les autres lignes s'écartent pendant le geste. */
+function useDrag(ids: string[], onDrop: (id: string, to: number) => void) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{ id: string; from: number; dy: number; to: number; height: number; mids: number[] } | null>(null);
+  const startY = useRef(0);
+
+  const start = (e: React.PointerEvent, id: string) => {
+    const rows = Array.from(containerRef.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []);
+    const from = ids.indexOf(id);
+    if (from < 0 || !rows[from]) return;
+    e.preventDefault();
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    startY.current = e.clientY;
+    const rects = rows.map((r) => r.getBoundingClientRect());
+    setDrag({ id, from, dy: 0, to: from, height: rects[from].height, mids: rects.map((r) => r.top + r.height / 2) });
+  };
+
+  useEffect(() => {
+    if (!drag) return;
+    const move = (e: PointerEvent) => {
+      const dy = e.clientY - startY.current;
+      const center = drag.mids[drag.from] + dy;
+      let to = drag.mids.filter((m, i) => i !== drag.from && m < center).length;
+      to = Math.max(0, Math.min(ids.length - 1, to));
+      setDrag((d) => (d ? { ...d, dy, to } : d));
+    };
+    const up = () => {
+      setDrag((d) => {
+        if (d && d.to !== d.from) onDrop(d.id, d.to);
+        return null;
+      });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag?.id]);
+
+  const styleFor = (id: string): React.CSSProperties | undefined => {
+    if (!drag) return undefined;
+    const i = ids.indexOf(id);
+    if (id === drag.id) return { transform: `translateY(${drag.dy}px)`, zIndex: 2, position: 'relative', boxShadow: '0 6px 18px rgba(58,15,36,0.18)' };
+    let shift = 0;
+    if (drag.from < drag.to && i > drag.from && i <= drag.to) shift = -drag.height;
+    if (drag.from > drag.to && i < drag.from && i >= drag.to) shift = drag.height;
+    return shift ? { transform: `translateY(${shift}px)`, transition: 'transform 120ms' } : { transition: 'transform 120ms' };
+  };
+
+  return { containerRef, start, styleFor };
 }
 
 function suggest(q: string, table: PriceTable | null, recipes: Recipe[]): { name: string; recipe?: Recipe }[] {
@@ -240,7 +379,7 @@ function suggest(q: string, table: PriceTable | null, recipes: Recipe[]): { name
   if (!key) return [];
   const dishes = recipes.filter((r) => norm(r.name).includes(key)).map((r) => ({ name: r.name, recipe: r }));
   const products = (table?.products ?? []).filter((p) => norm(p.name).includes(key)).map((p) => ({ name: p.name }));
-  return [...dishes, ...products].slice(0, 8);
+  return [...dishes, ...products].slice(0, 6);
 }
 
 /* --- Magasins ------------------------------------------------------------- */
@@ -259,7 +398,7 @@ function StoresScreen({ state, update, goList }: { state: AppState; update: Upda
       ) : (
         <>
           <p className="hint">
-            Coût estimé de ta liste dans chaque magasin (prix × quantité). Un article sans prix dans un magasin y compte au prix le plus haut
+            Coût estimé de ta liste dans chaque magasin (un kilo ou une unité par article). Un article sans prix dans un magasin y compte au prix le plus haut
             ailleurs, puisqu’il faudra l’acheter dans un autre magasin.
           </p>
           <div className="stack">
@@ -320,7 +459,7 @@ function RecipesScreen({ state, update }: { state: AppState; update: Update }) {
           + Plat
         </button>
       </header>
-      <p className="hint">Tape le nom d’un plat dans la liste : ses ingrédients s’ajoutent tout seuls. Quantités en kg (ou unités, comme dans le tableau).</p>
+      <p className="hint">Tape le nom d’un plat dans la liste : ses ingrédients s’ajoutent tout seuls.</p>
       {!state.recipes.length && <p className="empty">Aucun plat.</p>}
       <datalist id="products">
         {products.map((p) => (
@@ -343,21 +482,6 @@ function RecipesScreen({ state, update }: { state: AppState; update: Update }) {
                       setRecipe(r.id, (x) => ({ ...x, ingredients: x.ingredients.map((g, j) => (j === i ? { ...g, name: e.target.value } : g)) }))
                     }
                   />
-                  <input
-                    className="qty"
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    step={0.05}
-                    aria-label="Quantité"
-                    value={ing.qty}
-                    onChange={(e) =>
-                      setRecipe(r.id, (x) => ({
-                        ...x,
-                        ingredients: x.ingredients.map((g, j) => (j === i ? { ...g, qty: Math.max(0, Number(e.target.value) || 0) } : g)),
-                      }))
-                    }
-                  />
                   <button
                     className="icon-btn"
                     aria-label="Retirer"
@@ -368,7 +492,7 @@ function RecipesScreen({ state, update }: { state: AppState; update: Update }) {
                 </div>
               ))}
               <div className="row">
-                <button className="pill pill--sm" onClick={() => setRecipe(r.id, (x) => ({ ...x, ingredients: [...x.ingredients, { name: '', qty: 1 }] }))}>
+                <button className="pill pill--sm" onClick={() => setRecipe(r.id, (x) => ({ ...x, ingredients: [...x.ingredients, { name: '' }] }))}>
                   + Ingrédient
                 </button>
                 <span className="grow" />
@@ -432,6 +556,18 @@ function SettingsScreen({
 }) {
   const [url, setUrl] = useState(state.sheetUrl);
   const [apk, setApk] = useState<ApkRelease | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [upToDate, setUpToDate] = useState<string | null>(null);
+  const checkUpdate = async () => {
+    setChecking(true);
+    setUpToDate(null);
+    const r = await latestApk();
+    setChecking(false);
+    if (!r) setUpToDate('Impossible de vérifier (pas de réseau ?)');
+    else if (r.build > BUILD_NUMBER) setApk(r);
+    else setUpToDate(`Tu as la dernière version (n°${BUILD_NUMBER}).`);
+  };
+  // Vérification discrète à l'ouverture des réglages.
   useEffect(() => {
     if (!isNative || !BUILD_NUMBER) return;
     let cancelled = false;
@@ -490,22 +626,31 @@ function SettingsScreen({
         />
       </section>
 
-      <section className="section hint">
-        <p>Courses v0.1{isNative && BUILD_NUMBER ? ` · appli Android n°${BUILD_NUMBER}` : ''}</p>
-        {apk && (
-          <p>
-            <a href={apk.url} target="_blank" rel="noopener">
-              Nouvelle version (n°{apk.build}) : télécharger l’APK
-            </a>
-          </p>
-        )}
-        <p>
-          <a href={RELEASES_PAGE} target="_blank" rel="noopener">
-            Page des versions
-          </a>
+      <section className="card stack section">
+        <span className="label">Mise à jour</span>
+        <p className="hint" style={{ margin: 0 }}>
+          Courses v0.2{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
         </p>
+        {apk ? (
+          <a className="pill pill--sm pill--pop update-btn" href={apk.url} target="_blank" rel="noopener">
+            Télécharger la version n°{apk.build}
+          </a>
+        ) : (
+          <div className="row">
+            <button className="pill pill--sm pill--ink" disabled={checking} onClick={() => void checkUpdate()}>
+              {checking ? 'Vérification…' : 'Rechercher une mise à jour'}
+            </button>
+          </div>
+        )}
+        {upToDate && <p className="hint" style={{ margin: 0 }}>{upToDate}</p>}
+        <a className="hint" href={RELEASES_PAGE} target="_blank" rel="noopener">
+          Toutes les versions
+        </a>
+      </section>
+
+      <section className="section hint">
         <p>
-          {num.format(state.list.length)} articles dans la liste, {num.format(state.recipes.length)} plats.
+          {num.format(state.list.length)} article{state.list.length > 1 ? 's' : ''} dans la liste, {num.format(state.recipes.length)} plat{state.recipes.length > 1 ? 's' : ''}.
         </p>
       </section>
     </>
