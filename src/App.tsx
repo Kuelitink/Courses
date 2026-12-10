@@ -80,7 +80,7 @@ function useStore(state: AppState) {
   }, [state.prices, state.list, state.store]);
 }
 
-/* --- Liste (façon Google Keep) ------------------------------------------- */
+/* --- Liste (fonctionnement Google Keep, lignes en cartes) ------------------ */
 
 function ListScreen({ state, update, goStores }: { state: AppState; update: Update; goStores: () => void }) {
   const { table, ranking, index } = useStore(state);
@@ -93,34 +93,32 @@ function ListScreen({ state, update, goStores }: { state: AppState; update: Upda
   const todo = advice.filter((a) => !a.item.done);
   const done = advice.filter((a) => a.item.done);
   const [showDone, setShowDone] = useState(false);
-  const [focusId, setFocusId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const inputs = useRef(new Map<string, HTMLInputElement>());
   const newRef = useRef<HTMLInputElement>(null);
   const setList = (fn: (l: ListItem[]) => ListItem[]) => update((s) => ({ ...s, list: fn(s.list) }));
 
-  // Focus demandé (ligne précédente après effacement, etc.).
-  const [wantFocus, setWantFocus] = useState<string | null>(null);
+  const [focusNew, setFocusNew] = useState(false);
   useEffect(() => {
-    if (!wantFocus) return;
-    const el = wantFocus === 'new' ? newRef.current : inputs.current.get(wantFocus);
-    if (el) {
-      el.focus();
-      if (wantFocus !== 'new') el.setSelectionRange(el.value.length, el.value.length);
+    if (focusNew) {
+      newRef.current?.focus();
+      setFocusNew(false);
     }
-    setWantFocus(null);
-  }, [wantFocus]);
+  }, [focusNew]);
 
   /** Valide la ligne « Élément de liste » : un plat ajoute ses ingrédients. */
-  const commitDraft = (name = draft, recipe?: Recipe) => {
+  const commitDraft = (name = draft, recipe?: Recipe, keepFocus = true) => {
     const r = recipe ?? findRecipe(state.recipes, name);
     if (r) setList((l) => addRecipe(l, r));
     else if (name.trim()) setList((l) => addItem(l, name).list);
     setDraft('');
-    setWantFocus('new');
+    if (keepFocus) setFocusNew(true);
   };
 
-  const drag = useDrag(todo.map((a) => a.item.id), (id, to) => setList((l) => moveItem(l, id, to)));
+  const drag = useLongPressDrag(
+    todo.map((a) => a.item.id),
+    (id, to) => setList((l) => moveItem(l, id, to)),
+  );
   const suggestions = useMemo(() => suggest(draft, state.prices, state.recipes), [draft, state.prices, state.recipes]);
 
   return (
@@ -135,50 +133,49 @@ function ListScreen({ state, update, goStores }: { state: AppState; update: Upda
         )}
       </header>
 
-      <div className="note">
-        <div className="rows" ref={drag.containerRef}>
-          {todo.map((a, i) => (
-            <TodoRow
-              key={a.item.id}
-              a={a}
-              storeName={storeName}
-              focused={focusId === a.item.id}
-              dragStyle={drag.styleFor(a.item.id)}
-              onHandleDown={(e) => drag.start(e, a.item.id)}
-              inputRef={(el) => (el ? inputs.current.set(a.item.id, el) : inputs.current.delete(a.item.id))}
-              onFocus={() => setFocusId(a.item.id)}
-              onBlur={() => {
-                setFocusId((f) => (f === a.item.id ? null : f));
-                if (!a.item.name.trim()) setList((l) => l.filter((x) => x.id !== a.item.id));
-              }}
-              onRename={(name) => setList((l) => l.map((x) => (x.id === a.item.id ? { ...x, name } : x)))}
-              onEnter={() => {
-                // Comme Keep : Entrée ouvre une ligne vide juste en dessous.
-                const id = newId();
-                setList((l) => {
-                  const t = l.filter((x) => !x.done);
-                  const pos = t.findIndex((x) => x.id === a.item.id) + 1;
-                  return [...t.slice(0, pos), { id, name: '', done: false, from: [] }, ...t.slice(pos), ...l.filter((x) => x.done)];
-                });
-                setWantFocus(id);
-              }}
-              onBackspaceEmpty={() => {
-                setList((l) => l.filter((x) => x.id !== a.item.id));
-                setWantFocus(i > 0 ? todo[i - 1].item.id : 'new');
-              }}
-              onToggle={() => setList((l) => toggleItem(l, a.item.id))}
-              onDelete={() => setList((l) => l.filter((x) => x.id !== a.item.id))}
-            />
-          ))}
-        </div>
+      <div className="cards" ref={drag.containerRef}>
+        {todo.map((a, i) => (
+          <TodoCard
+            key={a.item.id}
+            a={a}
+            storeName={storeName}
+            editing={editId === a.item.id}
+            dragStyle={drag.styleFor(a.item.id)}
+            onPointerDown={(e) => drag.press(e, a.item.id)}
+            onEdit={() => !drag.justDropped() && setEditId(a.item.id)}
+            onStopEdit={() => {
+              setEditId((x) => (x === a.item.id ? null : x));
+              if (!a.item.name.trim()) setList((l) => l.filter((x) => x.id !== a.item.id));
+            }}
+            onRename={(name) => setList((l) => l.map((x) => (x.id === a.item.id ? { ...x, name } : x)))}
+            onEnter={() => {
+              // Comme Keep : Entrée ouvre une ligne vide juste en dessous.
+              const id = newId();
+              setList((l) => {
+                const t = l.filter((x) => !x.done);
+                const pos = t.findIndex((x) => x.id === a.item.id) + 1;
+                return [...t.slice(0, pos), { id, name: '', done: false, from: [] }, ...t.slice(pos), ...l.filter((x) => x.done)];
+              });
+              setEditId(id);
+            }}
+            onBackspaceEmpty={() => {
+              setList((l) => l.filter((x) => x.id !== a.item.id));
+              if (i > 0) setEditId(todo[i - 1].item.id);
+              else setFocusNew(true);
+            }}
+            onToggle={() => setList((l) => toggleItem(l, a.item.id))}
+            onDelete={() => setList((l) => l.filter((x) => x.id !== a.item.id))}
+          />
+        ))}
 
-        <div className="row-new">
-          <span className="plus" aria-hidden="true">
-            +
-          </span>
+        <label className="card-new">
+          <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+            <circle cx="13" cy="13" r="12" fill="currentColor" />
+            <path d="M13 7v12M7 13h12" stroke="var(--bg)" strokeWidth="2.4" strokeLinecap="round" />
+          </svg>
           <input
             ref={newRef}
-            className="row-input"
+            className="card-input"
             placeholder="Élément de liste"
             value={draft}
             enterKeyHint="next"
@@ -189,9 +186,9 @@ function ListScreen({ state, update, goStores }: { state: AppState; update: Upda
                 commitDraft();
               }
             }}
-            onBlur={() => draft.trim() && commitDraft()}
+            onBlur={() => draft.trim() && commitDraft(draft, undefined, false)}
           />
-        </div>
+        </label>
         {suggestions.length > 0 && (
           <div className="suggest">
             {suggestions.map((s) => (
@@ -211,51 +208,52 @@ function ListScreen({ state, update, goStores }: { state: AppState; update: Upda
             ))}
           </div>
         )}
+      </div>
 
-        {done.length > 0 && (
-          <>
-            <div className="done-head">
-              <button className="done-toggle" onClick={() => setShowDone((v) => !v)} aria-expanded={showDone}>
-                <span className={showDone ? 'chev chev--open' : 'chev'} aria-hidden="true">
-                  ›
-                </span>
-                {done.length} élément{done.length > 1 ? 's' : ''} coché{done.length > 1 ? 's' : ''}
-              </button>
-              {showDone && (
-                <button className="link" onClick={() => setList((l) => l.filter((i) => !i.done))}>
-                  Tout supprimer
-                </button>
-              )}
-            </div>
-            {showDone &&
-              done.map((a) => (
-                <div key={a.item.id} className="row row--done">
-                  <span className="handle" />
-                  <button className="box box--on" aria-label="Décocher" onClick={() => setList((l) => toggleItem(l, a.item.id))}>
-                    ✓
+      {done.length > 0 && (
+        <section className="basket">
+          <button className="basket__toggle" onClick={() => setShowDone((v) => !v)} aria-expanded={showDone}>
+            <svg className={showDone ? 'chev chev--open' : 'chev'} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="basket__text">
+              Dans le panier ({done.length}){showDone ? '' : ` : ${done.map((a) => a.item.name).join(', ')}`}
+            </span>
+          </button>
+          {showDone && (
+            <div className="cards">
+              {done.map((a) => (
+                <div key={a.item.id} className="card card--done">
+                  <button className="tick tick--on" aria-label="Décocher" onClick={() => setList((l) => toggleItem(l, a.item.id))}>
+                    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                      <path d="M2 7l3.5 3.5L12 4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
                   </button>
-                  <span className="row__name">{a.item.name}</span>
+                  <span className="card__name">{a.item.name}</span>
                   <button className="icon-btn" aria-label="Supprimer" onClick={() => setList((l) => l.filter((x) => x.id !== a.item.id))}>
                     ×
                   </button>
                 </div>
               ))}
-          </>
-        )}
-      </div>
+              <button className="link" onClick={() => setList((l) => l.filter((i) => !i.done))}>
+                Vider le panier
+              </button>
+            </div>
+          )}
+        </section>
+      )}
     </>
   );
 }
 
-function TodoRow(props: {
+function TodoCard(props: {
   a: ItemAdvice;
   storeName: string | null;
-  focused: boolean;
+  editing: boolean;
   dragStyle: React.CSSProperties | undefined;
-  onHandleDown: (e: React.PointerEvent) => void;
-  inputRef: (el: HTMLInputElement | null) => void;
-  onFocus: () => void;
-  onBlur: () => void;
+  onPointerDown: (e: React.PointerEvent) => void;
+  onEdit: () => void;
+  onStopEdit: () => void;
   onRename: (name: string) => void;
   onEnter: () => void;
   onBackspaceEmpty: () => void;
@@ -263,115 +261,147 @@ function TodoRow(props: {
   onDelete: () => void;
 }) {
   const { a, storeName } = props;
+  const show = !!storeName && !!a.item.name.trim();
   const elsewhere = a.cheapestStores.join(', ');
-  let note: string | null = null;
-  if (storeName && a.item.name.trim()) {
-    if (a.status === 'best') note = `Meilleur prix ${euro.format(a.price!)} · prends du stock`;
-    else if (a.status === 'ok') note = `${euro.format(a.price!)}${a.overMin > 0 ? ` · ${pct(a.overMin)} vs ${elsewhere}` : ''}`;
-    else if (a.status === 'tooExpensive') note = `Trop cher ici (${euro.format(a.price!)}) · ${elsewhere} ${euro.format(a.minPrice!)}`;
-    else if (a.status === 'absent') note = `Pas de prix ici · ${elsewhere} ${euro.format(a.minPrice!)}`;
-  }
-  const from = a.item.from.length ? `pour ${a.item.from.join(', ')}` : null;
-  const tone = a.status === 'best' ? ' row--best' : a.status === 'tooExpensive' ? ' row--bad' : '';
+  const from = a.item.from.length ? a.item.from.join(', ') : null;
   return (
-    <div className={`row${tone}${props.focused ? ' row--focus' : ''}`} data-row={a.item.id} style={props.dragStyle}>
-      <span className="handle" aria-label="Déplacer" onPointerDown={props.onHandleDown}>
-        <svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true">
-          <g fill="currentColor">
-            <circle cx="4" cy="4" r="1.6" />
-            <circle cx="10" cy="4" r="1.6" />
-            <circle cx="4" cy="9" r="1.6" />
-            <circle cx="10" cy="9" r="1.6" />
-            <circle cx="4" cy="14" r="1.6" />
-            <circle cx="10" cy="14" r="1.6" />
-          </g>
-        </svg>
-      </span>
-      <button className="box" aria-label="Cocher" onClick={props.onToggle} />
-      <div className="row__body">
-        <input
-          ref={props.inputRef}
-          className="row-input"
-          value={a.item.name}
-          enterKeyHint="next"
-          onFocus={props.onFocus}
-          onBlur={props.onBlur}
-          onChange={(e) => props.onRename(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              props.onEnter();
-            } else if (e.key === 'Backspace' && !a.item.name) {
-              e.preventDefault();
-              props.onBackspaceEmpty();
-            }
-          }}
-        />
-        {(note || from) && <div className="row__note">{[note, from].filter(Boolean).join(' · ')}</div>}
+    <div className={`card${props.editing ? ' card--edit' : ''}`} data-row={a.item.id} style={props.dragStyle} onPointerDown={props.onPointerDown}>
+      <button className="tick" aria-label="Cocher" onClick={props.onToggle} />
+      <div className="card__body">
+        {props.editing ? (
+          <input
+            autoFocus
+            className="card-input"
+            value={a.item.name}
+            enterKeyHint="next"
+            onBlur={props.onStopEdit}
+            onChange={(e) => props.onRename(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                props.onEnter();
+              } else if (e.key === 'Backspace' && !a.item.name) {
+                e.preventDefault();
+                props.onBackspaceEmpty();
+              }
+            }}
+          />
+        ) : (
+          <button className="card__name" onClick={props.onEdit}>
+            {a.item.name}
+          </button>
+        )}
+        {show && a.status === 'best' && (
+          <span className="chip chip--best">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M6 1v8M2.5 5.5L6 9l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+            Le moins cher
+          </span>
+        )}
+        {show && a.status === 'tooExpensive' && (
+          <span className="chip chip--bad">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+            Pas ici · {elsewhere} {euro.format(a.minPrice!)}
+          </span>
+        )}
+        {show && a.status === 'absent' && (
+          <span className="card__note">
+            Pas de prix ici · {elsewhere} {euro.format(a.minPrice!)}
+          </span>
+        )}
+        {from && <span className="card__note">{from}</span>}
       </div>
-      {props.focused && (
+      {props.editing ? (
         <button className="icon-btn" aria-label="Supprimer" onMouseDown={(e) => e.preventDefault()} onClick={props.onDelete}>
           ×
         </button>
+      ) : (
+        show &&
+        a.price != null && <span className={a.status === 'tooExpensive' ? 'card__price card__price--bad' : 'card__price'}>{euro.format(a.price)}</span>
       )}
     </div>
   );
 }
 
-/** Glisser-déposer par la poignée : les autres lignes s'écartent pendant le geste. */
-function useDrag(ids: string[], onDrop: (id: string, to: number) => void) {
+/**
+ * Déplacer un article par appui long (comme Keep) : après 350 ms sans bouger, la carte suit le doigt
+ * et les autres s'écartent ; un mouvement avant ce délai laisse défiler la page.
+ */
+function useLongPressDrag(ids: string[], onDrop: (id: string, to: number) => void) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ id: string; from: number; dy: number; to: number; height: number; mids: number[] } | null>(null);
-  const startY = useRef(0);
+  const dropped = useRef(0);
 
-  const start = (e: React.PointerEvent, id: string) => {
-    const rows = Array.from(containerRef.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []);
-    const from = ids.indexOf(id);
-    if (from < 0 || !rows[from]) return;
-    e.preventDefault();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
-    startY.current = e.clientY;
-    const rects = rows.map((r) => r.getBoundingClientRect());
-    setDrag({ id, from, dy: 0, to: from, height: rects[from].height, mids: rects.map((r) => r.top + r.height / 2) });
-  };
-
-  useEffect(() => {
-    if (!drag) return;
-    const move = (e: PointerEvent) => {
-      const dy = e.clientY - startY.current;
-      const center = drag.mids[drag.from] + dy;
-      let to = drag.mids.filter((m, i) => i !== drag.from && m < center).length;
-      to = Math.max(0, Math.min(ids.length - 1, to));
+  const press = (e: React.PointerEvent, id: string) => {
+    if ((e.target as HTMLElement).closest('.tick, .icon-btn, input')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let started = false;
+    let current: { from: number; mids: number[] } | null = null;
+    const timer = window.setTimeout(() => {
+      const rows = Array.from(containerRef.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []);
+      const from = ids.indexOf(id);
+      if (from < 0 || !rows[from]) return cleanup();
+      started = true;
+      const rects = rows.map((r) => r.getBoundingClientRect());
+      current = { from, mids: rects.map((r) => r.top + r.height / 2) };
+      navigator.vibrate?.(15);
+      setDrag({ id, from, dy: 0, to: from, height: rects[from].height + 8, mids: current.mids });
+    }, 350);
+    const move = (ev: PointerEvent) => {
+      if (!started) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) cleanup();
+        return;
+      }
+      const dy = ev.clientY - y0;
+      const c = current!;
+      const center = c.mids[c.from] + dy;
+      const to = Math.max(0, Math.min(ids.length - 1, c.mids.filter((m, i) => i !== c.from && m < center).length));
       setDrag((d) => (d ? { ...d, dy, to } : d));
     };
+    // Pendant le geste, la page ne défile pas.
+    const block = (ev: TouchEvent) => started && ev.cancelable && ev.preventDefault();
     const up = () => {
-      setDrag((d) => {
-        if (d && d.to !== d.from) onDrop(d.id, d.to);
-        return null;
-      });
+      if (started) {
+        dropped.current = Date.now();
+        setDrag((d) => {
+          if (d && d.to !== d.from) onDrop(d.id, d.to);
+          return null;
+        });
+      }
+      cleanup();
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    return () => {
+    function cleanup() {
+      window.clearTimeout(timer);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drag?.id]);
+      window.removeEventListener('touchmove', block);
+    }
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    window.addEventListener('touchmove', block, { passive: false });
+  };
 
   const styleFor = (id: string): React.CSSProperties | undefined => {
     if (!drag) return undefined;
     const i = ids.indexOf(id);
-    if (id === drag.id) return { transform: `translateY(${drag.dy}px)`, zIndex: 2, position: 'relative', boxShadow: '0 6px 18px rgba(58,15,36,0.18)' };
+    if (id === drag.id) return { transform: `translateY(${drag.dy}px) scale(1.02)`, zIndex: 2, position: 'relative', boxShadow: '0 10px 24px rgba(43,42,38,0.22)' };
     let shift = 0;
     if (drag.from < drag.to && i > drag.from && i <= drag.to) shift = -drag.height;
     if (drag.from > drag.to && i < drag.from && i >= drag.to) shift = drag.height;
-    return shift ? { transform: `translateY(${shift}px)`, transition: 'transform 120ms' } : { transition: 'transform 120ms' };
+    return { transform: shift ? `translateY(${shift}px)` : undefined, transition: 'transform 120ms' };
   };
 
-  return { containerRef, start, styleFor };
+  /** Vrai juste après un déplacement : le relâchement ne doit pas ouvrir l'édition. */
+  const justDropped = () => Date.now() - dropped.current < 300;
+
+  return { containerRef, press, styleFor, justDropped, dragging: !!drag };
 }
 
 function suggest(q: string, table: PriceTable | null, recipes: Recipe[]): { name: string; recipe?: Recipe }[] {
@@ -629,7 +659,7 @@ function SettingsScreen({
       <section className="card stack section">
         <span className="label">Mise à jour</span>
         <p className="hint" style={{ margin: 0 }}>
-          Courses v0.2{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
+          Courses v0.3{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
         </p>
         {apk ? (
           <a className="pill pill--sm pill--pop update-btn" href={apk.url} target="_blank" rel="noopener">

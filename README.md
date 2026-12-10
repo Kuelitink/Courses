@@ -8,8 +8,8 @@ Appli Android (APK) de liste de courses, construite comme [Planning](https://git
   utilisateurs disposant du lien ». Les prix sont rechargés à chaque ouverture, la dernière copie sert
   hors ligne.
 - **Liste**, comme une liste Google Keep : « + Élément de liste », Entrée passe à la ligne suivante,
-  on modifie un article en tapant dessus, on le déplace par sa poignée, les articles cochés se rangent
-  en bas (repliés). Un nom de plat ajoute ses ingrédients. Pas de quantités.
+  on modifie un article en tapant dessus, on le déplace par appui long, les articles cochés vont
+  « Dans le panier » (replié). Un nom de plat ajoute ses ingrédients. Pas de quantités.
 - **Plats** : plat → ingrédients.
 - **Magasin conseillé** : celui où la liste revient le moins cher (règle en tête de `src/core/plan.ts`).
   Dans ce magasin, chaque article est marqué :

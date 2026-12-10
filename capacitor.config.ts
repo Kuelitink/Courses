@@ -6,7 +6,7 @@ const config: CapacitorConfig = {
   appName: 'Courses',
   webDir: 'dist',
   android: {
-    backgroundColor: '#ffeaf1',
+    backgroundColor: '#fef7d6',
   },
   plugins: {
     // Requêtes HTTP natives : lecture du Google Sheets sans blocage CORS.
