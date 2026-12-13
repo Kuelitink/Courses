@@ -1,4 +1,3 @@
-import { DEFAULT_AISLES, fullOrder, moveAisle, OTHER } from '../core/aisles';
 import { useEffect, useState } from 'react';
 import { appsScriptSource, SCRIPT_VERSION } from '../core/appsScript';
 import { newSecret, sheetPing } from '../core/sheetWrite';
@@ -94,12 +93,10 @@ export function SettingsScreen({
         />
       </section>
 
-      <AisleOrder state={state} update={update} />
-
       <section className="card stack section">
         <span className="label">Mise à jour</span>
         <p className="hint" style={{ margin: 0 }}>
-          Courses v0.6{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
+          Courses v0.7{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
         </p>
         {apk ? (
           <a className="pill pill--sm pill--pop update-btn" href={apk.url} target="_blank" rel="noopener">
@@ -124,43 +121,6 @@ export function SettingsScreen({
         </p>
       </section>
     </>
-  );
-}
-
-/** Ordre des rayons, celui du parcours dans le magasin. */
-function AisleOrder({ state, update }: { state: AppState; update: Update }) {
-  const [open, setOpen] = useState(false);
-  const order = fullOrder(state.aisles, state.prices).filter((a) => a !== OTHER);
-  const isDefault = order.join('|') === DEFAULT_AISLES.join('|');
-  return (
-    <section className="card stack section">
-      <button className="label label--toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        Ordre des rayons {open ? '▴' : '▾'}
-      </button>
-      {!open && <p className="hint" style={{ margin: 0 }}>{order.join(' › ')}</p>}
-      {open && (
-        <>
-          <ol className="aisle-order">
-            {order.map((a, i) => (
-              <li key={a}>
-                <span className="grow">{a}</span>
-                <button className="icon-btn" aria-label="Monter" disabled={i === 0} onClick={() => update((s) => ({ ...s, aisles: moveAisle(order, a, -1) }))}>
-                  ↑
-                </button>
-                <button className="icon-btn" aria-label="Descendre" disabled={i === order.length - 1} onClick={() => update((s) => ({ ...s, aisles: moveAisle(order, a, 1) }))}>
-                  ↓
-                </button>
-              </li>
-            ))}
-          </ol>
-          {!isDefault && (
-            <button className="link" onClick={() => update((s) => ({ ...s, aisles: DEFAULT_AISLES }))}>
-              Remettre l’ordre habituel
-            </button>
-          )}
-        </>
-      )}
-    </section>
   );
 }
 

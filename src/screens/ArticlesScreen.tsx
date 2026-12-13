@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
 import { aisleOf, fullOrder, groupByAisle, guessAisle, OTHER, canonicalAisle } from '../core/aisles';
 import { SCRIPT_VERSION } from '../core/appsScript';
+import { AisleOrder } from '../ui/AisleOrder';
 import { norm, type Product } from '../core/sheet';
 import type { PriceValue } from '../core/sheetWrite';
 import { suggest } from '../core/suggest';
 import type { AppState } from '../state';
-import { euro } from '../ui/common';
+import { euro, type Update } from '../ui/common';
 
 /** Onglet Articles : chercher un article et modifier ses prix, écrits dans le tableau. */
 export function ArticlesScreen({
   state,
+  update,
   onSave,
   onSaveAisles,
   onCreateProduct,
@@ -18,6 +20,7 @@ export function ArticlesScreen({
   goSettings,
 }: {
   state: AppState;
+  update: Update;
   /** Enregistre les prix modifiés (`null` = effacer) ; rend une erreur éventuelle. */
   onSave: (product: string, prices: Record<string, PriceValue>, aisle?: string) => Promise<string | null>;
   /** Rayons de plusieurs articles. */
@@ -31,6 +34,7 @@ export function ArticlesScreen({
   const [q, setQ] = useState('');
   const [openName, setOpenName] = useState<string | null>(null);
   const [onlyMissing, setOnlyMissing] = useState(false);
+  const [showOrder, setShowOrder] = useState(false);
   const order = useMemo(() => fullOrder(state.aisles, table), [state.aisles, table]);
   const products = useMemo(() => {
     if (!table) return [];
@@ -91,7 +95,11 @@ export function ArticlesScreen({
         <button className={onlyMissing ? 'pill pill--sm pill--ink' : 'pill pill--sm'} onClick={() => setOnlyMissing((v) => !v)}>
           Prix manquants
         </button>
+        <button className={showOrder ? 'pill pill--sm pill--ink' : 'pill pill--sm'} onClick={() => setShowOrder((v) => !v)}>
+          Ordre des rayons
+        </button>
       </div>
+      {showOrder && <AisleOrder state={state} update={update} />}
       {q.trim() && !exact && (
         <button className="create create--item create--wide" onClick={() => (onCreateProduct(q.trim(), false), setOpenName(q.trim()), setQ(''))}>
           + article « {q.trim()} »

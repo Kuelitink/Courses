@@ -160,6 +160,7 @@ export function App() {
       {tab === 'articles' && (
         <ArticlesScreen
           state={state}
+          update={update}
           onSave={savePrices}
           onSaveAisles={saveAisles}
           onCreateProduct={createProduct}

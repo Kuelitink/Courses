@@ -259,3 +259,5 @@ input[type='range'] { width: 100%; accent-color: var(--ink); }
 .aisle-order .icon-btn:disabled { opacity: 0.25; }
 .label--toggle { border: none; background: none; padding: 0; text-align: left; color: var(--ink); }
 .banner-inline--static { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.list-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
+.list-tools .seg { margin: 0; }

@@ -204,3 +204,10 @@ describe('rayons', () => {
     expect(moveAisle(['a', 'b'], 'a', -1)).toEqual(['a', 'b']);
   });
 });
+
+describe('export', () => {
+  it('un article par ligne, précédé d’un tiret', async () => {
+    const { listText } = await import('../src/core/exportList');
+    expect(listText(['pâtes', ' ', 'oignons '])).toBe('- pâtes\n- oignons');
+  });
+});

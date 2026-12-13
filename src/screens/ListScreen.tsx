@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { addItem, addRecipe, findRecipe, insertAfter, moveItem, removeItem, todoBlocks, toggleItem, type Recipe } from '../core/list';
+import { listText } from '../core/exportList';
+import { copyText } from '../ui/clipboard';
 import { aisleOf, fullOrder, groupByAisle } from '../core/aisles';
 import { adviseItems, type ItemAdvice, type ListItem } from '../core/plan';
 import { suggest } from '../core/suggest';
@@ -80,6 +82,15 @@ export function ListScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [byAisle, state.list, table, order, editId]);
 
+  // Export : les articles à prendre, dans l'ordre affiché (sans les lignes de plat qui ont des ingrédients).
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const exportList = async () => {
+    const items = byAisle ? aisleGroups.flatMap((g) => g.items) : flat.filter((i) => !i.dish || !flat.some((c) => c.parent === i.id));
+    const ok = await copyText(listText(items.map((i) => i.name)));
+    setCopied(ok);
+    setTimeout(() => setCopied(null), 1800);
+  };
+
   const card = (item: ListItem) => (
     <TodoCard
       key={item.id}
@@ -134,6 +145,7 @@ export function ListScreen({
       </header>
 
       {blocks.length > 0 && (
+        <div className="list-tools">
         <div className="seg" role="group" aria-label="Rangement">
           <button className={byAisle ? 'seg__btn seg__btn--on' : 'seg__btn'} onClick={() => update((s) => ({ ...s, byAisle: true }))}>
             Par rayon
@@ -141,6 +153,10 @@ export function ListScreen({
           <button className={!byAisle ? 'seg__btn seg__btn--on' : 'seg__btn'} onClick={() => update((s) => ({ ...s, byAisle: false }))}>
             Mon ordre
           </button>
+        </div>
+        <button className="pill pill--sm" onClick={() => void exportList()}>
+          {copied === true ? 'Copié ✓' : copied === false ? 'Copie impossible' : 'Copier la liste'}
+        </button>
         </div>
       )}
 
