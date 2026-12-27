@@ -1,30 +1,24 @@
 import { useMemo, useState } from 'react';
-import { aisleOf, fullOrder, groupByAisle, guessAisle, OTHER, canonicalAisle } from '../core/aisles';
+import { groupByAisle } from '../core/aisles';
 import { SCRIPT_VERSION } from '../core/appsScript';
-import { AisleOrder } from '../ui/AisleOrder';
 import { norm, type Product } from '../core/sheet';
 import type { PriceValue } from '../core/sheetWrite';
 import { suggest } from '../core/suggest';
 import type { AppState } from '../state';
-import { euro, type Update } from '../ui/common';
+import { euro } from '../ui/common';
 
 /** Onglet Articles : chercher un article et modifier ses prix, écrits dans le tableau. */
 export function ArticlesScreen({
   state,
-  update,
   onSave,
-  onSaveAisles,
   onCreateProduct,
   onRename,
   onDelete,
   goSettings,
 }: {
   state: AppState;
-  update: Update;
   /** Enregistre les prix modifiés (`null` = effacer) ; rend une erreur éventuelle. */
-  onSave: (product: string, prices: Record<string, PriceValue>, aisle?: string) => Promise<string | null>;
-  /** Rayons de plusieurs articles. */
-  onSaveAisles: (aisles: Record<string, string>) => Promise<string | null>;
+  onSave: (product: string, prices: Record<string, PriceValue>) => Promise<string | null>;
   onCreateProduct: (name: string, addToList: boolean) => void;
   onRename: (product: string, newName: string) => Promise<string | null>;
   onDelete: (product: string) => Promise<string | null>;
@@ -34,27 +28,18 @@ export function ArticlesScreen({
   const [q, setQ] = useState('');
   const [openName, setOpenName] = useState<string | null>(null);
   const [onlyMissing, setOnlyMissing] = useState(false);
-  const [showOrder, setShowOrder] = useState(false);
-  const order = useMemo(() => fullOrder(state.aisles, table), [state.aisles, table]);
   const products = useMemo(() => {
     if (!table) return [];
     const list = q.trim()
       ? suggest(q, table, [], 200)
           .items.map((x) => table.products.find((p) => p.name === x.name)!)
           .filter(Boolean)
-      : [...table.products].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      : table.products;
     return onlyMissing ? list.filter((p) => missing(p) > 0) : list;
   }, [table, q, onlyMissing]);
-  // Sans recherche : rangés par rayon, dans l'ordre du magasin.
-  const groups = useMemo(
-    () => (q.trim() ? [{ aisle: '', items: products }] : groupByAisle(products, (p) => aisleOf(p.name, table, order), order)),
-    [products, q, table, order],
-  );
+  // Sans recherche : rangés par rayon, dans l'ordre du tableau.
+  const groups = useMemo(() => (q.trim() ? [{ aisle: '', items: products }] : groupByAisle(products, table)), [products, q, table]);
   const exact = !!table?.products.some((p) => norm(p.name) === norm(q));
-  const noAisle = table?.products.filter((p) => !p.aisle) ?? [];
-  const guessed = Object.fromEntries(noAisle.map((p) => [p.name, guessAisle(p.name)]).filter((x): x is [string, string] => !!x[1]));
-  const oldScript = state.writeVersion > 0 && state.writeVersion < SCRIPT_VERSION;
-  const [filling, setFilling] = useState(false);
 
   if (!table) return <p className="empty">Pas encore de prix. Colle le lien de ton tableau dans Réglages.</p>;
 
@@ -68,38 +53,12 @@ export function ArticlesScreen({
           Pour modifier le tableau depuis l’appli, installe d’abord le script (Réglages).
         </button>
       )}
-      {state.writeUrl && noAisle.length > 0 && (
-        <div className="banner-inline banner-inline--static">
-          {noAisle.length} article{noAisle.length > 1 ? 's' : ''} sans rayon dans le tableau (rangé{noAisle.length > 1 ? 's' : ''} ici d’après le nom).
-          {oldScript ? (
-            <span className="error"> Mets à jour le script du tableau (Réglages) pour écrire les rayons.</span>
-          ) : (
-            Object.keys(guessed).length > 0 && (
-              <button
-                className="pill pill--sm pill--ink"
-                disabled={filling}
-                onClick={async () => {
-                  setFilling(true);
-                  await onSaveAisles(guessed);
-                  setFilling(false);
-                }}
-              >
-                {filling ? 'Écriture…' : `Écrire ${Object.keys(guessed).length} rayon${Object.keys(guessed).length > 1 ? 's' : ''} dans le tableau`}
-              </button>
-            )
-          )}
-        </div>
-      )}
       <input className="field search" placeholder="Chercher un article…" value={q} onChange={(e) => setQ(e.target.value)} autoCapitalize="none" />
       <div className="row filters">
         <button className={onlyMissing ? 'pill pill--sm pill--ink' : 'pill pill--sm'} onClick={() => setOnlyMissing((v) => !v)}>
           Prix manquants
         </button>
-        <button className={showOrder ? 'pill pill--sm pill--ink' : 'pill pill--sm'} onClick={() => setShowOrder((v) => !v)}>
-          Ordre des rayons
-        </button>
       </div>
-      {showOrder && <AisleOrder state={state} update={update} />}
       {q.trim() && !exact && (
         <button className="create create--item create--wide" onClick={() => (onCreateProduct(q.trim(), false), setOpenName(q.trim()), setQ(''))}>
           + article « {q.trim()} »
@@ -115,8 +74,6 @@ export function ArticlesScreen({
               key={p.name}
               product={p}
               stores={table.stores}
-              aisles={order}
-              aisle={p.aisle ? canonicalAisle(p.aisle, order) : (guessAisle(p.name) ?? OTHER)}
               onSave={onSave}
               onRename={async (n) => {
                 const err = await onRename(p.name, n);
@@ -171,8 +128,6 @@ function parseInput(v: string): PriceValue {
 function PriceEditor({
   product,
   stores,
-  aisles,
-  aisle,
   onSave,
   onRename,
   onDelete,
@@ -182,10 +137,7 @@ function PriceEditor({
 }: {
   product: Product;
   stores: string[];
-  /** Rayons proposés, et rayon actuel (du tableau ou deviné). */
-  aisles: string[];
-  aisle: string;
-  onSave: (product: string, prices: Record<string, PriceValue>, aisle?: string) => Promise<string | null>;
+  onSave: (product: string, prices: Record<string, PriceValue>) => Promise<string | null>;
   onRename: (newName: string) => Promise<string | null>;
   onDelete: () => Promise<string | null>;
   onClose: () => void;
@@ -204,12 +156,8 @@ function PriceEditor({
     const before: PriceValue = product.absent?.[i] ? '.' : product.prices[i];
     if (v !== before) changes[stores[i]] = v;
   });
-  const [aisleSel, setAisleSel] = useState(aisle);
-  // Rayon à écrire : choisi, ou deviné alors que le tableau n'en a pas encore.
-  const stored = product.aisle ? canonicalAisle(product.aisle, aisles) : OTHER;
-  const aisleChange = aisleSel !== stored ? (aisleSel === OTHER ? '' : aisleSel) : undefined;
-  const changed = Object.keys(changes).length > 0 || aisleChange !== undefined;
-  const needsUpdate = (Object.values(changes).includes('.') || aisleChange !== undefined) && scriptVersion > 0 && scriptVersion < SCRIPT_VERSION;
+  const changed = Object.keys(changes).length > 0;
+  const needsUpdate = changed && scriptVersion > 0 && scriptVersion < SCRIPT_VERSION;
 
   return (
     <div className="card editor">
@@ -239,16 +187,6 @@ function PriceEditor({
           </button>
         </div>
       )}
-      <label className="price-row aisle-row">
-        <span>Rayon{!product.aisle && aisleSel !== OTHER ? ' (deviné)' : ''}</span>
-        <select className="field" value={aisleSel} onChange={(e) => setAisleSel(e.target.value)}>
-          {(aisles.includes(aisleSel) ? aisles : [...aisles, aisleSel]).map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
-      </label>
       <p className="card__note" style={{ margin: '0 0 6px' }}>
         Prix au kilo (ou à l’unité). Vide = prix inconnu. « . » = absent de ce magasin.
       </p>
@@ -266,7 +204,7 @@ function PriceEditor({
         </label>
       ))}
       {invalid && <p className="error">Un prix n’est pas un nombre (ou « . » si l’article n’existe pas dans le magasin).</p>}
-      {needsUpdate && <p className="error">Pour enregistrer « . » ou le rayon, mets d’abord à jour le script du tableau (Réglages).</p>}
+      {needsUpdate && <p className="error">Le tableau a changé de forme : mets d’abord à jour le script du tableau (Réglages).</p>}
       {error && <p className="error">{error}</p>}
       <div className="row" style={{ marginTop: 8 }}>
         <button
@@ -290,7 +228,7 @@ function PriceEditor({
           onClick={async () => {
             setSaving(true);
             setError(null);
-            const err = await onSave(product.name, changes, aisleChange);
+            const err = await onSave(product.name, changes);
             setSaving(false);
             if (err) setError(err);
             else onClose();

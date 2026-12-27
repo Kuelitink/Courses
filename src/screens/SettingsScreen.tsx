@@ -96,7 +96,7 @@ export function SettingsScreen({
       <section className="card stack section">
         <span className="label">Mise à jour</span>
         <p className="hint" style={{ margin: 0 }}>
-          Courses v0.7{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
+          Courses v0.8{BUILD_NUMBER ? ` · version n°${BUILD_NUMBER}` : ''}
         </p>
         {apk ? (
           <a className="pill pill--sm pill--pop update-btn" href={apk.url} target="_blank" rel="noopener">
@@ -160,7 +160,7 @@ function WriteSettings({ state, update }: { state: AppState; update: Update }) {
       <span className="label">Modifier le tableau depuis l’appli</span>
       {outdated ? (
         <>
-          <p className="error">Le script du tableau est ancien : mets-le à jour (rayons, « . » pour un article absent d’un magasin).</p>
+          <p className="error">Le script du tableau est ancien : mets-le à jour (colonne des rayons, « . » pour un article absent d’un magasin).</p>
           <ol className="steps">
             <li>
               <button className="pill pill--sm pill--ink" onClick={() => void copy()}>
@@ -176,7 +176,7 @@ function WriteSettings({ state, update }: { state: AppState; update: Update }) {
         <p className="hint" style={{ margin: 0 }}>
           {version === 0
             ? 'Le script ne répond pas pour l’instant (pas de réseau ?).'
-            : 'Branché : les prix, les nouveaux articles, les renommages, suppressions et rayons sont écrits dans le tableau.'}
+            : 'Branché : les prix, les nouveaux articles, les renommages et suppressions sont écrits ; un nouvel article va dans le rayon « À classer » dans le tableau.'}
         </p>
       ) : (
         <ol className="steps">

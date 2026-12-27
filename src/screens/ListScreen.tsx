@@ -3,7 +3,7 @@ import type React from 'react';
 import { addItem, addRecipe, findRecipe, insertAfter, moveItem, removeItem, todoBlocks, toggleItem, type Recipe } from '../core/list';
 import { listText } from '../core/exportList';
 import { copyText } from '../ui/clipboard';
-import { aisleOf, fullOrder, groupByAisle } from '../core/aisles';
+import { shelfRank, sortByShelf } from '../core/aisles';
 import { adviseItems, type ItemAdvice, type ListItem } from '../core/plan';
 import { suggest } from '../core/suggest';
 import type { AppState } from '../state';
@@ -65,27 +65,24 @@ export function ListScreen({
   const sugg = useMemo(() => suggest(draft, state.prices, state.recipes), [draft, state.prices, state.recipes]);
   const flat = blocks.flatMap((b) => [b.head, ...b.children]);
 
-  // Rangement par rayon : les ingrédients des plats vont dans leur rayon (la ligne du plat se coche
-  // seule quand ils sont tous pris) ; un article en cours d'édition garde son rayon.
+  // Rangement par rayon : dans l'ordre des lignes du tableau (donc rayon par rayon), sans titres.
+  // Les ingrédients des plats y prennent leur place (la ligne du plat se coche seule quand ils sont
+  // tous pris) ; un article en cours d'édition garde sa place.
   const byAisle = state.byAisle;
-  const order = useMemo(() => fullOrder(state.aisles, table), [state.aisles, table]);
-  const editAisle = useRef<{ id: string; aisle: string } | null>(null);
+  const editRank = useRef<{ id: string; rank: number } | null>(null);
   const dishName = new Map(state.list.filter((i) => i.dish).map((i) => [i.id, i.name]));
-  const aisleGroups = useMemo(() => {
+  const shelf = useMemo(() => {
     if (!byAisle) return [];
     const items = flat.filter((i) => !i.dish || !flat.some((c) => c.parent === i.id));
-    return groupByAisle(
-      items,
-      (i) => (editAisle.current?.id === i.id ? editAisle.current.aisle : i.dish ? 'Plats' : aisleOf(i.name, table, order)),
-      ['Plats', ...order],
-    );
+    // Plats sans ingrédients d'abord, puis le parcours du magasin.
+    return sortByShelf(items, (i) => (i.dish ? -1 : editRank.current?.id === i.id ? editRank.current.rank : shelfRank(i.name, table)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [byAisle, state.list, table, order, editId]);
+  }, [byAisle, state.list, table, editId]);
 
   // Export : les articles à prendre, dans l'ordre affiché (sans les lignes de plat qui ont des ingrédients).
   const [copied, setCopied] = useState<boolean | null>(null);
   const exportList = async () => {
-    const items = byAisle ? aisleGroups.flatMap((g) => g.items) : flat.filter((i) => !i.dish || !flat.some((c) => c.parent === i.id));
+    const items = byAisle ? shelf : flat.filter((i) => !i.dish || !flat.some((c) => c.parent === i.id));
     const ok = await copyText(listText(items.map((i) => i.name)));
     setCopied(ok);
     setTimeout(() => setCopied(null), 1800);
@@ -100,11 +97,11 @@ export function ListScreen({
       editing={editId === item.id}
       onEdit={() => {
         if (drag.justDropped()) return;
-        editAisle.current = { id: item.id, aisle: aisleOf(item.name, table, order) };
+        editRank.current = { id: item.id, rank: shelfRank(item.name, table) };
         setEditId(item.id);
       }}
       onStopEdit={() => {
-        if (editAisle.current?.id === item.id) editAisle.current = null;
+        if (editRank.current?.id === item.id) editRank.current = null;
         setEditId((x) => (x === item.id ? null : x));
         if (!item.name.trim()) setList((l) => removeItem(l, item.id));
       }}
@@ -162,12 +159,7 @@ export function ListScreen({
 
       <div className="cards" ref={drag.containerRef}>
         {byAisle
-          ? aisleGroups.map((g) => (
-              <section key={g.aisle} className="cards">
-                <h2 className="aisle">{g.aisle}</h2>
-                {g.items.map(card)}
-              </section>
-            ))
+          ? shelf.map(card)
           : blocks.map((b) => (
               <div key={b.head.id} className="block" data-row={b.head.id} style={drag.styleFor(b.head.id)} onPointerDown={(e) => drag.press(e, b.head.id)}>
                 {card(b.head)}

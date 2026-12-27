@@ -6,7 +6,9 @@
  * La ligne d'en-tête peut être précédée de lignes de titre (ex. « prix au kg » seul en B1) : c'est,
  * parmi les premières lignes, celle qui a le plus de cases de texte (hors prix) après la 1re colonne.
  * Les cases vides = prix inconnu ; « . » = l'article n'existe pas dans ce magasin. Les lignes sans nom de produit sont ignorées (ex. ligne de totaux).
- * Une colonne titrée « Rayon » donne le rayon de chaque article (ce n'est pas un magasin).
+ * Articles : colonne titrée « Produit… » ou « Article… » (sinon la première). Rayons : colonne
+ * titrée « Rayon », sinon la première colonne quand les articles sont plus à droite ; un rayon est
+ * écrit sur la première ligne de son groupe et vaut pour les lignes suivantes, jusqu'au rayon suivant.
  */
 
 export interface PriceTable {
@@ -20,11 +22,13 @@ export interface Product {
   prices: (number | null)[];
   /** Magasins où l'article n'existe pas (« . » dans la case). Absent = aucun. */
   absent?: boolean[];
-  /** Rayon écrit dans la colonne « Rayon » du tableau. */
+  /** Rayon, d'après la colonne des rayons du tableau. */
   aisle?: string;
 }
 
 const isAisleHeader = (h: string) => /^rayons?$/.test(norm(h));
+const isProductHeader = (h: string) => /produit|article/.test(norm(h));
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** « . » dans une case : l'article n'existe pas dans ce magasin. */
 export const ABSENT_MARK = '.';
@@ -93,19 +97,22 @@ export function parsePriceTable(csv: string): PriceTable {
   // Colonnes de magasins : en-tête non vide.
   const cols: number[] = [];
   const stores: string[] = [];
-  const aisleCol = header.findIndex((h, i) => i > 0 && isAisleHeader(h));
+  const productCol = Math.max(0, header.findIndex(isProductHeader));
+  let aisleCol = header.findIndex(isAisleHeader);
+  if (aisleCol < 0 && productCol > 0) aisleCol = 0;
   header.forEach((h, i) => {
-    if (i > 0 && h.trim() && i !== aisleCol) {
+    if (i > productCol && h.trim() && i !== aisleCol) {
       cols.push(i);
       stores.push(cleanStore(h));
     }
   });
   const products: Product[] = [];
+  let aisle = '';
   for (const r of rows.slice(headerAt + 1)) {
-    const name = (r[0] ?? '').trim();
+    if (aisleCol >= 0 && (r[aisleCol] ?? '').trim()) aisle = cap(r[aisleCol].trim());
+    const name = (r[productCol] ?? '').trim();
     if (!name) continue;
     const absent = cols.map((i) => isAbsentMark(r[i] ?? ''));
-    const aisle = aisleCol > 0 ? (r[aisleCol] ?? '').trim() : '';
     products.push({
       name,
       prices: cols.map((i) => parsePrice(r[i] ?? '')),

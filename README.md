@@ -14,9 +14,10 @@ Appli Android (APK) de liste de courses, construite comme [Planning](https://git
   dans le tableau) ou « + plat » (nouveau plat). Pas de quantités.
 - **Articles** : chercher un article et modifier ses prix par magasin, écrits dans le tableau.
   « . » dans une case = l'article n'existe pas dans ce magasin.
-- **Rayons** : colonne « Rayon » du tableau (créée par le script), sinon rayon deviné d'après le
-  nom. La liste peut être rangée par rayon, dans l'ordre du magasin.
-  Articles : rangés par rayon, filtre « Prix manquants », ordre des rayons modifiable.
+- **Rayons** : ceux du tableau (1re colonne, nom du rayon sur la 1re ligne de son groupe, articles
+  en 2e colonne), dans l'ordre du tableau. Liste « Par rayon » = ordre des lignes du tableau, sans
+  titres. Articles : rangés par rayon, filtre « Prix manquants ». Un article créé depuis l'appli
+  va en fin de tableau, rayon « À classer ».
 - **Copier la liste** : texte dans le presse-papiers, un article par ligne précédé d'un tiret.
 - **Plats** : plat → ingrédients, saisis comme la liste (suggestions, « + article »).
 - **Écriture dans le tableau** : un script Google Apps Script (`src/core/appsScript.ts`), copié depuis

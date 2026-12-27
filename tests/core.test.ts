@@ -4,7 +4,7 @@ import { adviseItems, basketTotal, summarizeStores } from '../src/core/plan';
 import { addItem, addRecipe, insertAfter, moveItem, removeItem, todoBlocks, toggleItem, type Recipe } from '../src/core/list';
 import type { ListItem } from '../src/core/plan';
 import { suggest } from '../src/core/suggest';
-import { DEFAULT_AISLES, OTHER, aisleOf, fullOrder, groupByAisle, guessAisle, moveAisle } from '../src/core/aisles';
+import { OTHER, aisleOrder, groupByAisle, shelfRank, sortByShelf } from '../src/core/aisles';
 
 const CSV = [
   '"Produit / magasin ","prix au kg Magasin A ","Magasin B","magasin C",""',
@@ -174,34 +174,37 @@ describe('suggestions', () => {
 });
 
 describe('rayons', () => {
-  const csv = ['Produit,Magasin A,Rayon,Magasin B', 'tofu,2,Crèmerie,3', 'Kombu,1,,', 'Truc,1,Bazar,'].join('\n');
+  // Comme le vrai tableau : rayon en 1re colonne, sur la 1re ligne de son groupe ; articles en 2e.
+  const csv = [
+    ',,prix au kg,,',
+    ',Produit / magasin,Magasin A,Magasin B,',
+    'fruits légumes,oignons,2,,',
+    ',banane,1,3,',
+    'laitage,yaourt,,2,',
+    ',crème,1,.,',
+    ',,35,47,',
+  ].join('\n');
   const t = parsePriceTable(csv);
-  it('lit la colonne « Rayon » sans en faire un magasin', () => {
+  it('lit les rayons de la 1re colonne et les articles de la 2e', () => {
     expect(t.stores).toEqual(['Magasin A', 'Magasin B']);
-    expect(t.products[0]).toEqual({ name: 'tofu', prices: [2, 3], aisle: 'Crèmerie' });
-    expect(t.products[1].aisle).toBeUndefined();
+    expect(t.products.map((p) => [p.name, p.aisle])).toEqual([
+      ['oignons', 'Fruits légumes'],
+      ['banane', 'Fruits légumes'],
+      ['yaourt', 'Laitage'],
+      ['crème', 'Laitage'],
+    ]);
+    expect(t.products[3].absent).toEqual([false, true]);
   });
-  it('devine le rayon d’après le nom', () => {
-    expect(guessAisle('Oignons')).toBe('Fruits et légumes');
-    expect(guessAisle('vinaigre blanc')).toBe('Entretien, maison');
-    expect(guessAisle('vinaigre balsamique')).toBe('Épicerie salée');
-    expect(guessAisle('beurre de cacahuète')).toBe('Épicerie sucrée');
-    expect(guessAisle('beurre doux')).toBe('Crèmerie, œufs');
-    expect(guessAisle('Huile d’olive')).toBe('Épicerie salée');
-    expect(guessAisle('zzz')).toBeNull();
+  it('accepte aussi une colonne titrée « Rayon »', () => {
+    const t2 = parsePriceTable(['Produit,Magasin A,Rayon', 'tofu,2,Frais', 'riz,1,'].join('\n'));
+    expect(t2.stores).toEqual(['Magasin A']);
+    expect(t2.products.map((p) => p.aisle)).toEqual(['Frais', 'Frais']);
   });
-  it('rayon du tableau d’abord, puis deviné, sinon « Autre »', () => {
-    const order = fullOrder(DEFAULT_AISLES, t);
-    expect(order.slice(-2)).toEqual(['Bazar', OTHER]);
-    expect(aisleOf('TOFU', t, order)).toBe('Crèmerie, œufs');
-    expect(aisleOf('banane', t, order)).toBe('Fruits et légumes');
-    expect(aisleOf('Kombu', t, order)).toBe(OTHER);
-  });
-  it('regroupe dans l’ordre du magasin et change l’ordre', () => {
-    const g = groupByAisle(['sel', 'pomme', 'pain', 'kombu'], (n) => aisleOf(n, null, DEFAULT_AISLES), fullOrder(DEFAULT_AISLES, null));
-    expect(g.map((x) => x.aisle)).toEqual(['Fruits et légumes', 'Boulangerie', 'Épicerie salée', OTHER]);
-    expect(moveAisle(['a', 'b', 'c'], 'c', -1)).toEqual(['a', 'c', 'b']);
-    expect(moveAisle(['a', 'b'], 'a', -1)).toEqual(['a', 'b']);
+  it('ordre du tableau : rayons, puis articles dans leur rayon', () => {
+    expect(aisleOrder(t)).toEqual(['Fruits légumes', 'Laitage', OTHER]);
+    const sorted = sortByShelf(['crème', 'kombu', 'oignons', 'yaourt'], (n) => shelfRank(n, t));
+    expect(sorted).toEqual(['oignons', 'yaourt', 'crème', 'kombu']);
+    expect(groupByAisle([t.products[2], t.products[0]], t).map((g) => g.aisle)).toEqual(['Fruits légumes', 'Laitage']);
   });
 });
 

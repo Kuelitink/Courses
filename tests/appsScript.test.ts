@@ -60,17 +60,27 @@ describe('script du tableau', () => {
     expect(out).toEqual({ ok: true });
     expect(grid.map((r) => r[0])).toEqual(['', 'Produit / magasin ', 'Riz', '']);
   });
-  it('écrit les rayons, en créant la colonne « Rayon » au besoin', () => {
-    const { out, grid } = run(ROWS, { secret: 's3cret', action: 'setAisles', aisles: { riz: 'Épicerie salée', sel: 'X' } });
-    expect(out).toEqual({ ok: true, missing: ['sel'] });
-    expect(grid[1][4]).toBe('Rayon');
-    expect(grid[3][4]).toBe('Épicerie salée');
-    const withCol = ROWS.map((r, i) => [...r, i === 1 ? 'Rayon' : '']);
-    const again = run(withCol, { secret: 's3cret', action: 'setAisles', aisles: { 'PÂTES': 'Épicerie salée' } }).grid;
-    expect(again[2]).toEqual(['pâtes ', '1,1', '', '', 'Épicerie salée']);
-    expect(again[1].length).toBe(5);
-    const added = run(withCol, { secret: 's3cret', action: 'addProduct', product: 'tofu', aisle: 'Traiteur' }).grid;
-    expect(added[4]).toEqual(['tofu', '', '', '', 'Traiteur']);
+  it('tableau avec rayons en 1re colonne : articles en 2e', () => {
+    const R = [
+      ['', '', 'prix au kg', ''],
+      ['', 'Produit / magasin', 'Magasin A', 'Magasin B'],
+      ['fruits', 'oignons', '2', ''],
+      ['', 'banane', '', ''],
+      ['laitage', 'yaourt', '', '2'],
+      ['', '', '35', '47'],
+    ];
+    let g = run(R, { secret: 's3cret', action: 'setPrices', product: 'banane', prices: { 'Magasin B': 1.5 } }).grid;
+    expect(g[3]).toEqual(['', 'banane', '', '1.5']);
+    // Nouvel article : à la fin, rayon « À classer » ; le suivant reste dans ce rayon.
+    g = run(R, { secret: 's3cret', action: 'addProduct', product: 'tofu' }).grid;
+    expect(g[5]).toEqual(['À classer', 'tofu', '', '']);
+    expect(g[6]).toEqual(['', '', '35', '47']);
+    const R2 = [...R.slice(0, 5), ['À classer', 'tofu', '', ''], R[5]];
+    expect(run(R2, { secret: 's3cret', action: 'addProduct', product: 'miso' }).grid[6]).toEqual(['', 'miso', '', '']);
+    // Supprimer la 1re ligne d'un rayon : le nom du rayon passe à la suivante.
+    g = run(R, { secret: 's3cret', action: 'deleteProduct', product: 'oignons' }).grid;
+    expect(g[2]).toEqual(['fruits', 'banane', '', '']);
+    expect(run(R, { secret: 's3cret', action: 'renameProduct', product: 'yaourt', newName: 'skyr' }).grid[4][1]).toBe('skyr');
   });
   it('signale un article ou un magasin inconnu', () => {
     expect(run(ROWS, { secret: 's3cret', action: 'setPrices', product: 'sel', prices: {} }).out.error).toBe('Article introuvable : sel');

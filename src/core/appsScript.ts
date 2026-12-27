@@ -4,15 +4,15 @@
  * secret, propre à chaque appli, empêche quiconque d'autre d'écrire.
  */
 /** Version du script : à augmenter quand il gagne une action (l'appli propose alors de le mettre à jour). */
-export const SCRIPT_VERSION = 4;
+export const SCRIPT_VERSION = 5;
 
 export function appsScriptSource(secret: string): string {
-  return `// Courses : permet à l'appli d'écrire dans ce tableau (prix, nouveaux articles, rayons).
+  return `// Courses : permet à l'appli d'écrire dans ce tableau (prix, nouveaux articles).
 // Déployer › Nouveau déploiement › Application Web ; Exécuter en tant que : moi ;
 // Qui a accès : tout le monde. Coller l'adresse obtenue (…/exec) dans l'appli.
 const SECRET = ${JSON.stringify(secret)};
 
-const VERSION = 4;
+const VERSION = 5;
 
 function doGet() {
   return json_({ ok: true, app: 'courses', version: VERSION });
@@ -58,21 +58,26 @@ function handle_(sheet, req) {
     if (score > best) { best = score; headerAt = i; }
   }
   const header = values[headerAt];
+  // Colonne des articles (« Produit… » ou « Article… », sinon la première) ; rayons : colonne
+  // « Rayon », sinon la première quand les articles sont plus à droite.
+  let pc = 0;
+  for (let c = 0; c < header.length; c++) if (/produit|article/.test(norm_(header[c]))) { pc = c; break; }
+  let ac = -1;
+  for (let c = 0; c < header.length; c++) if (/^rayons?$/.test(norm_(header[c]))) ac = c;
+  if (ac < 0 && pc > 0) ac = 0;
   function productRow(name) {
-    for (let r = headerAt + 1; r < values.length; r++) if (norm_(values[r][0]) === norm_(name)) return r;
+    for (let r = headerAt + 1; r < values.length; r++) if (norm_(values[r][pc]) === norm_(name)) return r;
     return -1;
   }
   function storeCol(name) {
-    for (let c = 1; c < header.length; c++) if (String(header[c]).trim() && store_(header[c]) === store_(name)) return c;
+    for (let c = pc + 1; c < header.length; c++) if (c !== ac && String(header[c]).trim() && store_(header[c]) === store_(name)) return c;
     return -1;
   }
-  // Colonne « Rayon » : créée au besoin après la dernière colonne.
-  function aisleCol() {
-    for (let c = 1; c < header.length; c++) if (/^rayons?$/.test(norm_(header[c]))) return c;
-    const c = header.length;
-    sheet.getRange(headerAt + 1, c + 1).setValue('Rayon');
-    header[c] = 'Rayon';
-    return c;
+  // Rayon d'une ligne : le dernier écrit au-dessus (ou sur) elle.
+  function aisleAt(row) {
+    if (ac < 0) return '';
+    for (let r = row; r > headerAt; r--) if (String(values[r][ac]).trim()) return String(values[r][ac]).trim();
+    return '';
   }
 
   if (req.action === 'addProduct') {
@@ -80,10 +85,11 @@ function handle_(sheet, req) {
     if (!name) throw new Error('Nom d’article vide');
     if (productRow(name) >= 0) return { ok: true, existed: true };
     let last = headerAt;
-    for (let r = headerAt + 1; r < values.length; r++) if (String(values[r][0]).trim()) last = r;
+    for (let r = headerAt + 1; r < values.length; r++) if (String(values[r][pc]).trim()) last = r;
     sheet.insertRowAfter(last + 1);
-    sheet.getRange(last + 2, 1).setValue(name);
-    if (req.aisle) sheet.getRange(last + 2, aisleCol() + 1).setValue(String(req.aisle));
+    sheet.getRange(last + 2, pc + 1).setValue(name);
+    // Nouvel article : à la fin, dans le rayon « À classer » (à déplacer à la main dans le tableau).
+    if (ac >= 0 && norm_(aisleAt(last)) !== norm_('À classer')) sheet.getRange(last + 2, ac + 1).setValue('À classer');
     return { ok: true };
   }
 
@@ -94,13 +100,17 @@ function handle_(sheet, req) {
     if (!name) throw new Error('Nouveau nom vide');
     const other = productRow(name);
     if (other >= 0 && other !== r) throw new Error('« ' + name + ' » existe déjà');
-    sheet.getRange(r + 1, 1).setValue(name);
+    sheet.getRange(r + 1, pc + 1).setValue(name);
     return { ok: true };
   }
 
   if (req.action === 'deleteProduct') {
     const r = productRow(req.product);
     if (r < 0) return { ok: true, missing: true };
+    // Première ligne d'un rayon : le nom du rayon passe à la ligne suivante.
+    const label = ac >= 0 ? String(values[r][ac]).trim() : '';
+    const next = values[r + 1];
+    if (label && next && String(next[pc]).trim() && !String(next[ac]).trim()) sheet.getRange(r + 2, ac + 1).setValue(label);
     sheet.deleteRow(r + 1);
     return { ok: true };
   }
@@ -117,18 +127,6 @@ function handle_(sheet, req) {
       sheet.getRange(r + 1, c + 1).setValue(v === null || v === '' ? '' : v === '.' ? '.' : Number(v));
     }
     return { ok: true };
-  }
-
-  if (req.action === 'setAisles') {
-    const aisles = req.aisles || {};
-    const c = aisleCol();
-    const missing = [];
-    for (const p in aisles) {
-      const r = productRow(p);
-      if (r < 0) missing.push(p);
-      else sheet.getRange(r + 1, c + 1).setValue(String(aisles[p] || ''));
-    }
-    return { ok: true, missing: missing };
   }
 
   throw new Error('Action inconnue : ' + req.action);
